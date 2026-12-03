@@ -52,16 +52,7 @@ fn main() {
             first_dispatch_model,
             first_dispatch_prompt_stdin,
         }) => {
-            let first_dispatch_prompt = if first_dispatch_prompt_stdin {
-                if let Ok(prompt) = read_first_dispatch_prompt_stdin() {
-                    Some(prompt)
-                } else {
-                    eprintln!("arcana demo: invalid first-dispatch prompt on stdin");
-                    std::process::exit(1);
-                }
-            } else {
-                None
-            };
+            let first_dispatch_prompt = resolve_demo_prompt(first_dispatch_prompt_stdin);
             std::process::exit(arcana_cli::demo::run_demo(
                 task,
                 live,
@@ -129,6 +120,20 @@ fn main() {
         None => {
             std::process::exit(arcana_cli::repl::run_repl(cli.live));
         }
+    }
+}
+
+/// Resolve the optional demo prompt before starting its dispatch.
+fn resolve_demo_prompt(from_stdin: bool) -> Option<String> {
+    if from_stdin {
+        if let Ok(prompt) = read_first_dispatch_prompt_stdin() {
+            Some(prompt)
+        } else {
+            eprintln!("arcana demo: invalid first-dispatch prompt on stdin");
+            std::process::exit(1);
+        }
+    } else {
+        None
     }
 }
 
