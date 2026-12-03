@@ -92,6 +92,12 @@ async fn run_async(request: WorkItemRequest) -> i32 {
         Ok(item) => item,
         Err(err) => return refuse("WORK_ITEM_UNREADABLE", &err.to_string()),
     };
+    if item.id != request.id {
+        return refuse(
+            "WORK_ITEM_IDENTITY_MISMATCH",
+            "Muneral returned a task whose identity differs from the requested task",
+        );
+    }
     println!("work item {}: {}", item.id, item.title);
 
     // Step 2. The refusal that has to happen here and nowhere later.

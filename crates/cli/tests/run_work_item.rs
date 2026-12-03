@@ -48,6 +48,74 @@ async fn muneral_serving(task: serde_json::Value) -> MockServer {
 }
 
 #[tokio::test]
+async fn a_successful_response_for_another_task_is_refused_before_readiness_or_logging() {
+    const OTHER: &str = "fixture-foreign-task";
+    const TITLE: &str = "foreign task title must not be logged";
+    let named = digest_of(PROJECTION.as_bytes());
+    let server = muneral_serving(json!({
+        "id": OTHER, "title": TITLE, "contractDigest": named,
+    }))
+    .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/v1/tasks/{TASK}/readiness")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "taskId": TASK, "ready": true, "dependencyCount": 0, "blockedBy": [],
+        })))
+        .mount(&server)
+        .await;
+    let work = TempDir::new().unwrap();
+    let state = TempDir::new().unwrap();
+    let keys = TempDir::new().unwrap();
+    let contract = keys.path().join("contract.json");
+    std::fs::write(
+        &contract,
+        json!({"digest": named, "projection": PROJECTION}).to_string(),
+    )
+    .unwrap();
+
+    // A valid contract and ready=true would reach the authority gate without
+    // the identity guard. Count HTTP requests; no model endpoint is configured.
+    let output = Command::cargo_bin("arcana")
+        .unwrap()
+        .env_remove("ARCANA_MC_TOKEN")
+        .env("XDG_STATE_HOME", state.path())
+        .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
+        .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
+        .args(["run", "--cwd"])
+        .arg(work.path())
+        .args(["--work-item", TASK, "--contract-file"])
+        .arg(&contract)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stdout}");
+    assert!(
+        stderr.starts_with("arcana run: WORK_ITEM_IDENTITY_MISMATCH:"),
+        "{stderr}"
+    );
+    assert!(
+        stdout.contains("\"code\":\"WORK_ITEM_IDENTITY_MISMATCH\""),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\"completed\":false"), "{stdout}");
+    assert!(!stdout.contains("work item "), "{stdout}");
+    assert!(!stdout.contains("contract "), "{stdout}");
+    for text in [&stdout, &stderr] {
+        assert!(!text.contains(OTHER), "{text}");
+        assert!(!text.contains(TITLE), "{text}");
+        assert!(!text.contains("CONTRACT_AUTHORITY_UNAVAILABLE"), "{text}");
+        assert!(!text.contains("ARCANA_MC_TOKEN"), "{text}");
+    }
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1, "no readiness or other HTTP requests");
+    assert_eq!(requests[0].method.as_str(), "GET");
+    assert_eq!(requests[0].url.path(), format!("/api/v1/tasks/{TASK}"));
+    assert!(!work.path().join("receipts").exists());
+    assert_eq!(std::fs::read_dir(work.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn a_work_item_without_a_contract_digest_is_refused_before_any_model_call() {
     let server = muneral_serving(json!({"id": TASK, "title": "an unbound work item"})).await;
     let work = TempDir::new().unwrap();
