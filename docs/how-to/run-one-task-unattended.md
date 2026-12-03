@@ -223,8 +223,11 @@ that said why — which is why `mc_usage.model_source` now sits beside
 
 ## The receipt of a paid run is not committed
 
-`arcana run --work-item <id>` writes `receipts/ReadinessReceipt-<id>.json` into
-the worktree it ran in. That file belongs in the pull request body, in an
+By default, `arcana run --work-item <id>` writes
+`receipts/ReadinessReceipt-<id>.json` into the worktree it ran in. The optional
+[external evidence directory](run-work-item-under-kc2-contract.md#retain-a-read-only-assessment)
+retains the receipt with the exact answer in a separate capture instead.
+That file belongs in the pull request body, in an
 attachment, or under the dispatcher's `runs/` directory — **not** in the
 repository tree.
 

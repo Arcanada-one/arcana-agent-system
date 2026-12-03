@@ -504,7 +504,7 @@ pub fn driver_config(request: &RunRequest, tools: &[Arc<dyn Tool>], root: &Path)
             .collect(),
         None => tools.to_vec(),
     };
-    config.system_prompt = Some(system_prompt(&admitted, root));
+    config.system_prompt = Some(system_prompt_for(&admitted, root, request.expect_effect));
     if let Some(units) = request.context_budget {
         config.context_budget_units = units;
     }
@@ -526,7 +526,8 @@ pub fn driver_config(request: &RunRequest, tools: &[Arc<dyn Tool>], root: &Path)
     // sentence, because a refusal quotes the argument or the path that caused
     // it — so this is the only place the reason is written down.
     config.denied_call_dir = Some(root.join(DENIED_DIR));
-    // Nobody reads the prose of a headless run, so prose alone cannot end it.
+    // A read-only assessment still needs a real inspection. Returning text
+    // without any executed tool does not satisfy either expectation.
     config.require_action = true;
     config
 }
@@ -750,6 +751,14 @@ pub(crate) fn audit_dir() -> PathBuf {
 /// leave a model guessing at it (pilot A2-231: 78 turns lost to one flag).
 #[must_use]
 pub fn system_prompt(tools: &[Arc<dyn Tool>], root: &Path) -> String {
+    system_prompt_for(tools, root, EffectExpectation::Artefact)
+}
+
+fn system_prompt_for(
+    tools: &[Arc<dyn Tool>],
+    root: &Path,
+    expectation: EffectExpectation,
+) -> String {
     use std::fmt::Write as _;
 
     let mut catalogue = String::new();
@@ -764,9 +773,22 @@ pub fn system_prompt(tools: &[Arc<dyn Tool>], root: &Path) -> String {
             tool.input_schema()
         );
     }
+    let (action, delivery) = match expectation {
+        EffectExpectation::Artefact => (
+            "Nobody is watching this session, so nothing you print is an action; only a tool call is.",
+            "When the task is done, reply with a plain-text summary of what you changed and no fenced \
+block.",
+        ),
+        EffectExpectation::ReadOnly => (
+            "Use the permitted tools to inspect the sources; describing a tool call does not execute it.",
+            "When the task is done, return the assessment itself as nonempty plain text and no fenced \
+block. An unchanged working directory is allowed; you do not need to write a file to deliver \
+the assessment. Cite the inspected sources and distinguish findings from unknowns.",
+        ),
+    };
     format!(
         "You are an autonomous agent working on ONE task in the directory `{root}`. \
-Nobody is watching this session, so nothing you print is an action; only a tool call is.\n\
+{action}\n\
 \n\
 TOOL CALL FORMAT. To use a tool, reply with a single fenced block tagged `tool_call` \
 and nothing else:\n\
@@ -808,8 +830,7 @@ line that names the field and what was expected. That is a correction, not a ver
 the call and send it again. Sending the SAME refused call a second time, unchanged, ends \
 the run.\n\
 \n\
-When the task is done, reply with a plain-text summary of what you changed and no fenced \
-block.",
+{delivery}",
         root = root.display(),
         null_sink = crate::workspace::NULL_SINK,
         relative_path_remedy = crate::workspace::RELATIVE_PATH_REMEDY,

@@ -50,6 +50,8 @@ use crate::learning_trace;
 use crate::receipt;
 use crate::run::{RunRequest, DONE_MARKER};
 
+mod capture;
+
 /// Everything `--work-item` adds to a headless run.
 pub struct WorkItemRequest {
     /// The Muneral work item id.
@@ -60,6 +62,9 @@ pub struct WorkItemRequest {
     /// Files quoted into the brief as ground truth about this repository, in
     /// the order the dispatcher named them. See [`crate::ground_truth`].
     pub ground_truth: Vec<PathBuf>,
+    /// Optional operator-controlled parent for a fresh result capture outside
+    /// the workspace. This does not supply task-run authority.
+    pub evidence_dir: Option<PathBuf>,
     /// The run itself. `prompt` is overwritten from the work item and the
     /// contract; `contract` is filled in once the binding is verified.
     pub run: RunRequest,
@@ -211,8 +216,19 @@ async fn execute_admitted(
     };
 
     // The model client is constructed only inside this admitted continuation.
-    request.run.prompt = task_prompt(&item, binding, &grounding);
+    request.run.prompt = task_prompt(&item, binding, &grounding, request.run.expect_effect);
     request.run.contract = Some(binding.clone());
+
+    // Prepare the selected evidence sink before the first billable call. It
+    // remains outside the workspace measured by the run; it is not a tool
+    // capability or an authority instrument.
+    let capture = match request.evidence_dir.as_deref() {
+        Some(parent) => match capture::Capture::prepare(parent, &request.run.cwd) {
+            Ok(capture) => Some(capture),
+            Err(err) => return refuse("EVIDENCE_CAPTURE_FAILED", &err),
+        },
+        None => None,
+    };
 
     // Taken BEFORE the run, because it is the only thing that can say which
     // records in a shared append-only log belong to it. Measured, never
@@ -247,23 +263,25 @@ async fn execute_admitted(
         measured_at(),
         &grounding,
     );
-    let receipt_path = match receipt::write(&root, &built) {
+    let retained_receipt = match capture.as_ref() {
+        Some(capture) => capture.write_receipt(&built),
+        None => receipt::write(&root, &built),
+    };
+    let receipt_path = match retained_receipt {
         Ok(path) => path,
         Err(err) => {
-            // A run whose receipt could not be written is a run with no
-            // evidence, and the plan's acceptance is the receipt. Report it as
-            // a failure even when the work itself completed.
+            if capture.is_some() {
+                return refuse("EVIDENCE_CAPTURE_FAILED", &err);
+            }
             eprintln!("arcana run: {err}");
             return refuse("RECEIPT_UNWRITABLE", &err);
         }
     };
     println!("receipt: {}", receipt_path.display());
 
-    // The trace is written AFTER the receipt and links to it by digest, so a
-    // trace can never claim a receipt that does not exist. A failure to write
-    // it is reported and does not change the run's verdict: the receipt is the
-    // acceptance, and losing the candidate loses an input to learning, not the
-    // evidence that the work happened.
+    // The trace links to the actual retained receipt. With an explicit
+    // capture, all selected artifacts are required. The legacy path keeps
+    // its existing non-fatal trace-write behavior.
     let trace = learning_trace::build(
         &learning_trace::Sources {
             task_id: &item.id,
@@ -281,6 +299,9 @@ async fn execute_admitted(
         &summary,
         &root,
     );
+    if let Some(capture) = capture {
+        return report_capture(&capture, &summary, &built, &trace, &root);
+    }
     match learning_trace::write(&root, &trace) {
         Ok(path) => println!(
             "learning trace: {} ({}, capabilities {:?})",
@@ -296,6 +317,33 @@ async fn execute_admitted(
     }
 
     crate::run::report_run(&summary, &root)
+}
+
+/// Retain the selected evidence and report delivery separately from the
+/// original native outcome.
+fn report_capture(
+    capture: &capture::Capture,
+    summary: &crate::run::RunSummary,
+    receipt: &receipt::ReadinessReceipt,
+    trace: &learning_trace::Trace,
+    root: &Path,
+) -> i32 {
+    let retained = match capture.finish(summary, receipt, trace) {
+        Ok(retained) => retained,
+        Err(err) => return refuse("EVIDENCE_CAPTURE_FAILED", &err),
+    };
+    println!("result capture: {}", retained.index_path.display());
+    match retained.delivery_refusal {
+        Some(capture::MISSING_OUTPUT) => refuse(
+            "FINAL_OUTPUT_MISSING",
+            "the native run completed without a final assessment; the capture records that absence",
+        ),
+        Some(_) => refuse(
+            "FINAL_OUTPUT_BLANK",
+            "the native run completed with an empty or whitespace-only assessment; the exact bytes were retained",
+        ),
+        None => crate::run::report_run(summary, root),
+    }
 }
 
 /// Steps 2b and 3: pick the contract source, fetch the document under `digest`,
@@ -352,13 +400,40 @@ fn grounding_or_refuse(paths: &[PathBuf]) -> Result<Vec<GroundTruth>, i32> {
 /// cascade — pilot A2-231 spent 78 turns on a restriction nobody had told the
 /// model about, and an enforced-but-undisclosed allowlist is that failure with
 /// a different noun.
-fn task_prompt(item: &WorkItem, binding: &ContractBinding, grounding: &[GroundTruth]) -> String {
+fn task_prompt(
+    item: &WorkItem,
+    binding: &ContractBinding,
+    grounding: &[GroundTruth],
+    expectation: crate::effect::EffectExpectation,
+) -> String {
     let admitted = binding
         .allowlist()
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ");
+    let delivery = match expectation {
+        crate::effect::EffectExpectation::Artefact => {
+            "HOW THIS RUN IS JUDGED. Not by your closing message. The working directory is digested before \
+your first turn and again after your last one, and the two digests are compared. If they are \
+equal the run is recorded `NoEffect` and fails, however the work is described. If your closing \
+message names a file that is not on disk, the run is recorded `ClaimedButAbsent` and fails — a \
+path you name is a claim you are held to. Writing a probe or placeholder file to check that \
+writing works does not count and does not help.\n\
+\n\
+So: produce the deliverable with a `write` call, in one piece, before you say anything about \
+it. Write the whole file in a single call rather than describing its sections — a description \
+of a file is not a file. Then, and only then, say in plain text which path you wrote.\n"
+        }
+        crate::effect::EffectExpectation::ReadOnly => {
+            "READ-ONLY ASSESSMENT. Inspect the relevant sources through the permitted tools and return \
+the assessment itself as nonempty plain text. An unchanged working directory is allowed; \
+no file write is required to deliver this answer. Cite what you inspected and distinguish \
+findings from unknowns. You may discuss a missing file without claiming to have created it. \
+Do not create a placeholder file merely to demonstrate activity. The declared expectation \
+does not grant tools or establish source integrity; the contract and workspace rules still apply.\n"
+        }
+    };
     format!(
         "You are executing Muneral work item {id} under the KC2 contract {digest}.\n\
 \n\
@@ -373,16 +448,7 @@ CONTRACT TOOL ALLOWLIST. This contract admits exactly these tools: {admitted}. A
 other tool is refused by the permission cascade and recorded; it is not a call to re-send in \
 another shape, and it cannot be argued into the contract.\n\
 \n\
-HOW THIS RUN IS JUDGED. Not by your closing message. The working directory is digested before \
-your first turn and again after your last one, and the two digests are compared. If they are \
-equal the run is recorded `NoEffect` and fails, however the work is described. If your closing \
-message names a file that is not on disk, the run is recorded `ClaimedButAbsent` and fails — a \
-path you name is a claim you are held to. Writing a probe or placeholder file to check that \
-writing works does not count and does not help.\n\
-\n\
-So: produce the deliverable with a `write` call, in one piece, before you say anything about \
-it. Write the whole file in a single call rather than describing its sections — a description \
-of a file is not a file. Then, and only then, say in plain text which path you wrote.\n",
+{delivery}",
         id = item.id,
         digest = binding.digest(),
         projection = binding.projection(),
@@ -492,4 +558,58 @@ fn refuse(code: &str, detail: &str) -> i32 {
     eprintln!("{}", refusal_line(code, detail));
     println!("{}", refusal_marker(code, detail));
     1
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod prompt_tests {
+    use super::*;
+    use arcana_core::contract::{digest_of, ContractDocument, ContractTools};
+
+    fn prompt(expectation: crate::effect::EffectExpectation) -> String {
+        let projection = "Inspect the repository and explain the evidence.";
+        let document = ContractDocument {
+            digest: digest_of(projection.as_bytes()),
+            projection: serde_json::json!(projection),
+            tools: Some(ContractTools {
+                allow: vec!["read".into(), "grep".into()],
+            }),
+            ..ContractDocument::default()
+        };
+        let binding = verify(&document.digest, &document).unwrap();
+        let item = serde_json::from_value(serde_json::json!({
+            "id": "synthetic-task",
+            "title": "Assess the source",
+            "description": "State what is known and what is missing."
+        }))
+        .unwrap();
+        task_prompt(&item, &binding, &[], expectation)
+    }
+
+    #[test]
+    fn a_read_only_brief_requests_the_assessment_without_a_mandatory_write() {
+        let text = prompt(crate::effect::EffectExpectation::ReadOnly);
+        assert!(text.contains("READ-ONLY ASSESSMENT"));
+        assert!(text.contains("assessment itself as nonempty plain text"));
+        assert!(text.contains("An unchanged working directory is allowed"));
+        assert!(text.contains("You may discuss a missing file"));
+        assert!(!text.contains("produce the deliverable with a `write` call"));
+        assert!(!text.contains("`NoEffect`"));
+        assert!(!text.contains("`ClaimedButAbsent`"));
+    }
+
+    #[test]
+    fn the_artifact_brief_retains_its_delivery_and_contract_requirements() {
+        let artifact = prompt(crate::effect::EffectExpectation::Artefact);
+        let read_only = prompt(crate::effect::EffectExpectation::ReadOnly);
+        assert!(artifact.contains("produce the deliverable with a `write` call"));
+        assert!(artifact.contains("`NoEffect`"));
+        assert!(artifact.contains("`ClaimedButAbsent`"));
+        let common_end = "HOW THIS RUN IS JUDGED";
+        let common = artifact.split_once(common_end).unwrap().0;
+        assert!(read_only.starts_with(common));
+        assert!(common.contains("Inspect the repository and explain the evidence."));
+        assert!(common.find("THE CONTRACT").unwrap() < common.find("THE WORK ITEM").unwrap());
+        assert!(common.contains("CONTRACT TOOL ALLOWLIST"));
+    }
 }
