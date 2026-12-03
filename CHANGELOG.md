@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `arcana run --work-item` refuses an HTTP-success task response whose ID differs
+  from the requested task with `WORK_ITEM_IDENTITY_MISMATCH`, before printing
+  returned task details, binding a contract or requesting dependency readiness.
+  Matching task responses and server-side access refusals keep their existing paths.
 - Task-run admission rejects self-issuers even when an authority adapter omits
   the acting subject, and requires that subject in executor lineage. Learning
   trace transport provenance no longer sets the legacy verification flag.
