@@ -666,7 +666,7 @@ mod tests {
 mod integration_tests;
 
 #[cfg(test)]
-#[path = "capture_audit_tests.rs"]
+#[path = "tests/capture_audit_tests.rs"]
 mod audit_tests;
 
 #[cfg(test)]

@@ -515,7 +515,7 @@ async fn invocation_association_refuses_ambiguous_results_and_retains_unmatched_
             );
             assert!(!trace.capability_witness.agrees);
             assert_eq!(trace.capability_witness.driver_set, ["read"]);
-            assert!(trace.capability_set.is_empty());
+            assert_eq!(trace.capability_set, [] as [String; 0]);
             assert_eq!(trace.steps.len(), 1);
             assert_eq!(trace.steps[0].decision.as_deref(), Some("Allowed"));
             assert!(trace.steps[0].outcome.is_none());
@@ -626,7 +626,7 @@ async fn a_real_denial_retains_audit_without_improving_native_outcome() {
         trace.outcome.negative_reason.as_deref(),
         Some("run_did_not_complete")
     );
-    assert!(trace.capability_set.is_empty());
+    assert_eq!(trace.capability_set, [] as [String; 0]);
     assert_eq!(trace.steps.len(), 1);
     assert_eq!(trace.steps[0].decision.as_deref(), Some("Denied"));
     assert_eq!(trace.steps[0].outcome.as_deref(), Some("denied"));

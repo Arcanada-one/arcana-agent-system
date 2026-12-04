@@ -25,6 +25,6 @@ fn prepare_reserves_measured_empty_audit_before_execution() {
         0,
         "CAPTURE_AUDIT_PREEXECUTION_LOG_NOT_EMPTY"
     );
-    assert!(fs::read(path).unwrap().is_empty());
+    assert_eq!(fs::read(path).unwrap(), [] as [u8; 0]);
     assert!(!capture.directory.join("capture-index.json").exists());
 }
