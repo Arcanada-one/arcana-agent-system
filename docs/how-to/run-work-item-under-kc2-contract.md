@@ -103,7 +103,8 @@ capture directory and uses fixed filenames within it:
 | `final-output.txt` | Exact UTF-8 final-answer bytes, with no added newline or trimming; absent when the runtime returned no final text |
 | `readiness-receipt.json` | Unchanged `ReadinessReceipt/v1`, describing the original workspace and native outcome |
 | `learning-trace.json` | Unchanged `LearningTraceCandidate/v1`, referring to the retained receipt by its actual path and digest |
-| `capture-index.json` | Local capture identifier, task and contract references, original workspace commit (`worktree_sha`) when available, exact artifact sizes and SHA-256 digests, native outcome and any delivery refusal |
+| `audit.jsonl` | Exact bounded audit bytes from this capture's private execution journal; the trace is derived from this same snapshot |
+| `capture-index.json` | Local format version 2, capture identifier, task and contract references, original workspace commit (`worktree_sha`) when available, exact artifact sizes and SHA-256 digests, measured audit origin, native outcome and any delivery refusal |
 
 The index is published last, through an exclusive link to its fully written
 bytes. Artifact files and directory entries are synced before a successful
@@ -112,10 +113,22 @@ receipt path retains its existing per-task overwrite behavior. The local
 `capture_id` distinguishes captures even when two traces share the same
 `task_id@recorded_at` value. It is not an authenticated task-attempt identifier.
 
-The capture does not copy the original audit log. The trace keeps its existing
-audit path and byte offset; retain that log separately when its events must
-remain available to re-derive the trace. Capture completion covers the listed
-artifacts, not every external record referenced by them.
+Before execution, the selected capture initializes `audit.log` in its private
+audit directory through the existing mandatory writer and measures its empty
+origin.
+That run does not append to the ordinary shared audit log. After the executor
+closes its writer, capture retains an exclusive `audit.jsonl` snapshot, limited
+to 16 MiB. The trace names that retained snapshot with measured offset zero;
+it is derived from those exact bytes. Unsupported or incomplete JSON records,
+missing/unreadable files and an excessive audit size prevent complete capture.
+
+The index's audit descriptor records `origin: "capture_owned_directory"`,
+`from_byte: 0`, byte length and SHA-256. Its local format version is now 2;
+readers of the earlier version must explicitly support this profile. Receipt
+and trace v1 schemas are unchanged. Local isolation and byte links do not
+authenticate an issuer or establish the truth of the recorded events. Capture
+completion covers the listed artifacts, not every external record referenced
+by them. Sandbox-home and runner scratch retention keep their existing scope.
 
 `capture_complete: true` means the selected evidence was retained. The index
 separately records the native outcome and `task_acceptance: "not_assessed"`.
@@ -137,8 +150,10 @@ Index presence alone therefore does not imply a successful command. These
 filesystem operations assume a stable operator-controlled parent. They do not
 provide a hostile-directory-swap boundary or a multi-file crash transaction.
 
-The external capture is written after the run's effect snapshot. Its receipt
-still describes that earlier measurement, whose exclusions remain unchanged.
+The private audit is written during execution, outside the workspace. Final
+answer, receipt, trace and sealed audit snapshot are retained after the run's
+effect snapshot. The receipt describes that earlier measurement, whose
+exclusions remain unchanged.
 Assess protected inputs independently after the complete execution and
 retention sequence. Runner scratch files and an independently selected
 `--save-transcript` destination keep their existing behavior; the transcript

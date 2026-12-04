@@ -305,6 +305,52 @@ async fn run_async(request: &RunRequest) -> i32 {
 /// An operator-facing message for every way the run could not START. A run
 /// that started and failed returns `Ok` with the terminal reason inside.
 pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
+    execute_with_audit_dir(request, audit_dir()).await
+}
+
+/// Execute with the audit sink selected by the admitted work-item path.
+/// Ordinary runs retain their existing shared sink through [`execute`].
+pub(crate) async fn execute_with_audit_dir(
+    request: &RunRequest,
+    audit_directory: PathBuf,
+) -> Result<RunSummary, String> {
+    execute_using(request, audit_directory, live_connector).await
+}
+
+// The seam exists only in the unit-test library. The shipped CLI still has
+// one live connector constructor, with no offline or authority override.
+#[cfg(test)]
+pub(crate) async fn execute_with_test_connector(
+    request: &RunRequest,
+    audit_directory: PathBuf,
+    connector: Box<dyn ModelConnector>,
+) -> Result<RunSummary, String> {
+    execute_using(request, audit_directory, |_| Ok(connector)).await
+}
+
+fn live_connector(timeout: Option<Duration>) -> Result<Box<dyn ModelConnector>, String> {
+    // This production constructor pins the origin and refuses an override.
+    // Failure never selects an offline connector.
+    let client = arcana_connectors::ModelConnectorClient::try_from_env_with_timeout(timeout)
+        .map_err(|err| format!("the Model Connector is unavailable: {err}"))?;
+    println!(
+        "model budget: {}s per attempt, waiting up to {}s for a reply, \
+{}s to connect",
+        client.request_timeout().as_secs(),
+        client.http_wait().as_secs(),
+        client.connect_timeout().as_secs(),
+    );
+    Ok(Box::new(client))
+}
+
+async fn execute_using<F>(
+    request: &RunRequest,
+    audit_directory: PathBuf,
+    make_connector: F,
+) -> Result<RunSummary, String>
+where
+    F: FnOnce(Option<Duration>) -> Result<Box<dyn ModelConnector>, String>,
+{
     let root = match request.cwd.canonicalize() {
         Ok(root) if root.is_dir() => root,
         Ok(root) => {
@@ -341,33 +387,13 @@ pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
         Err(err) => return Err(format!("workspace policy: {err}")),
     };
 
-    // `try_from_env` is the production constructor: it pins the Model
-    // Connector origin and refuses an override. A headless run that cannot go
-    // live must say so and stop — never quietly become an offline replay.
-    let connector: Box<dyn ModelConnector> =
-        match arcana_connectors::ModelConnectorClient::try_from_env_with_timeout(
-            request.request_timeout,
-        ) {
-            Ok(client) => {
-                println!(
-                    "model budget: {}s per attempt, waiting up to {}s for a reply, \
-{}s to connect",
-                    client.request_timeout().as_secs(),
-                    client.http_wait().as_secs(),
-                    client.connect_timeout().as_secs(),
-                );
-                Box::new(client)
-            }
-            Err(err) => {
-                return Err(format!("the Model Connector is unavailable: {err}"));
-            }
-        };
+    let connector = make_connector(request.request_timeout)?;
 
     let workspace = match assemble(
         &root,
         &policy,
         connector,
-        audit_dir(),
+        audit_directory,
         request.contract.clone(),
     ) {
         Ok(workspace) => workspace,
@@ -422,6 +448,8 @@ pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
     let (cancel, turn_guard) = crate::interrupt::arm(interrupt.as_ref());
     let out = session.run_task(&request.prompt, config, cancel).await;
     drop(turn_guard);
+    // Close the executor's audit writer before a capture seals its bytes.
+    drop(session);
     release_sandbox_home(&sandbox_home);
 
     Ok(summarize(&root, &before, out, request.expect_effect))

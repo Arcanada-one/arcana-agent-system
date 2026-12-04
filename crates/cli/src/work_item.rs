@@ -230,14 +230,12 @@ async fn execute_admitted(
         None => None,
     };
 
-    // Taken BEFORE the run, because it is the only thing that can say which
-    // records in a shared append-only log belong to it. Measured, never
-    // assumed: `None` here becomes `slice_unbounded` in the trace rather than
-    // a zero that would read as "this run wrote everything in the log".
-    let audit_path = crate::run::audit_dir().join(learning_trace::AUDIT_FILE);
-    let audit_offset = learning_trace::audit_offset(&audit_path);
+    // An explicit capture has its own initialized audit sink. Ordinary runs
+    // preserve the shared-path offset, including an honestly unknown offset.
+    let (audit_directory, audit_offset) = audit_selection(capture.as_ref());
+    let audit_path = audit_directory.join(learning_trace::AUDIT_FILE);
 
-    let summary = match crate::run::execute(&request.run).await {
+    let summary = match crate::run::execute_with_audit_dir(&request.run, audit_directory).await {
         Ok(summary) => summary,
         Err(err) => return refuse("RUN_NOT_STARTED", &err),
     };
@@ -282,26 +280,23 @@ async fn execute_admitted(
     // The trace links to the actual retained receipt. With an explicit
     // capture, all selected artifacts are required. The legacy path keeps
     // its existing non-fatal trace-write behavior.
-    let trace = learning_trace::build(
-        &learning_trace::Sources {
-            task_id: &item.id,
-            binding,
-            contract_source: source.label(),
-            contract_origin: source.origin(),
-            source_is_argana: source.label() == "argana",
-            worktree_sha: built.worktree.sha.clone(),
-            receipt_path: &receipt_path,
-            audit_path,
-            audit_offset,
-            produced_by: produced_by(),
-            recorded_at: built.measured_at.clone(),
-        },
-        &summary,
-        &root,
-    );
+    let trace_sources = learning_trace::Sources {
+        task_id: &item.id,
+        binding,
+        contract_source: source.label(),
+        contract_origin: source.origin(),
+        source_is_argana: source.label() == "argana",
+        worktree_sha: built.worktree.sha.clone(),
+        receipt_path: &receipt_path,
+        audit_path,
+        audit_offset,
+        produced_by: produced_by(),
+        recorded_at: built.measured_at.clone(),
+    };
     if let Some(capture) = capture {
-        return report_capture(&capture, &summary, &built, &trace, &root);
+        return report_capture(&capture, &summary, &built, trace_sources, &root);
     }
+    let trace = learning_trace::build(&trace_sources, &summary, &root);
     match learning_trace::write(&root, &trace) {
         Ok(path) => println!(
             "learning trace: {} ({}, capabilities {:?})",
@@ -319,17 +314,50 @@ async fn execute_admitted(
     crate::run::report_run(&summary, &root)
 }
 
+/// Select the same audit route for production and native component controls.
+/// A capture's zero is measured after exclusive setup, never guessed from a
+/// missing shared log. The legacy route retains its original uncertainty.
+fn audit_selection(capture: Option<&capture::Capture>) -> (PathBuf, Option<u64>) {
+    if let Some(capture) = capture {
+        (
+            capture.audit_dir().to_path_buf(),
+            Some(capture.audit_offset()),
+        )
+    } else {
+        let directory = crate::run::audit_dir();
+        let offset = learning_trace::audit_offset(&directory.join(learning_trace::AUDIT_FILE));
+        (directory, offset)
+    }
+}
+
+/// Derive the trace from the exact sealed audit snapshot and retain that join.
+/// This is evidence persistence after execution, not task acceptance.
+fn finish_capture(
+    capture: &capture::Capture,
+    summary: &crate::run::RunSummary,
+    receipt: &receipt::ReadinessReceipt,
+    mut sources: learning_trace::Sources<'_>,
+    root: &Path,
+) -> Result<(capture::Retained, learning_trace::Trace), String> {
+    let audit = capture.retain_audit()?;
+    sources.audit_path = audit.path().to_path_buf();
+    sources.audit_offset = Some(audit.offset());
+    let trace = learning_trace::build_from_audit_bytes(&sources, summary, root, audit.bytes())?;
+    let retained = capture.finish(summary, receipt, &trace, &audit)?;
+    Ok((retained, trace))
+}
+
 /// Retain the selected evidence and report delivery separately from the
 /// original native outcome.
 fn report_capture(
     capture: &capture::Capture,
     summary: &crate::run::RunSummary,
     receipt: &receipt::ReadinessReceipt,
-    trace: &learning_trace::Trace,
+    sources: learning_trace::Sources<'_>,
     root: &Path,
 ) -> i32 {
-    let retained = match capture.finish(summary, receipt, trace) {
-        Ok(retained) => retained,
+    let retained = match finish_capture(capture, summary, receipt, sources, root) {
+        Ok((retained, _trace)) => retained,
         Err(err) => return refuse("EVIDENCE_CAPTURE_FAILED", &err),
     };
     println!("result capture: {}", retained.index_path.display());

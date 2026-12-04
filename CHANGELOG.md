@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Opt-in work-item captures use a private audit journal initialized before
+  execution and seal its exact bytes as `audit.jsonl` after the writer closes.
+  The unchanged v1 trace is derived from that bounded snapshot; local capture
+  index version 2 records its digest, size and measured origin. Required audit
+  retention or linkage failure prevents complete capture. Ordinary execution
+  keeps its shared audit route; authority and task acceptance are unchanged.
 - Read-only runs receive assessment instructions in both the work-item brief
   and driver prompt. Artifact-producing runs retain their file-delivery
   instructions; tool capabilities and effect verdicts keep their existing rules.

@@ -7,15 +7,16 @@
 //! authority, verifies source integrity, or accepts a task.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcana_core::contract::digest_of;
+use arcana_core::hooks::audit::AuditLog;
 use serde::Serialize;
 
 use crate::effect::EffectExpectation;
-use crate::learning_trace::Trace;
+use crate::learning_trace::{self, Trace, MAX_CAPTURE_AUDIT_BYTES};
 use crate::receipt::{ReadinessReceipt, RunSection};
 use crate::run::{verdict_of, RunSummary};
 
@@ -24,13 +25,38 @@ const TRACE: &str = "learning-trace.json";
 const ANSWER: &str = "final-output.txt";
 const INDEX: &str = "capture-index.json";
 const PENDING_INDEX: &str = "capture-index.pending";
+const AUDIT_DIRECTORY: &str = "audit";
+const AUDIT_SNAPSHOT: &str = "audit.jsonl";
 pub(super) const MISSING_OUTPUT: &str = "FINAL_OUTPUT_MISSING";
 const BLANK_OUTPUT: &str = "FINAL_OUTPUT_BLANK";
 static NEXT_CAPTURE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct Capture {
     directory: PathBuf,
-    capture_id: String,
+    id: String,
+    audit_directory: PathBuf,
+    audit_offset: u64,
+}
+
+/// Exact, privately constructed audit snapshot for one reserved capture.
+pub(super) struct RetainedAudit {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    offset: u64,
+}
+
+impl RetainedAudit {
+    pub(super) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn offset(&self) -> u64 {
+        self.offset
+    }
 }
 
 pub(super) struct Retained {
@@ -81,6 +107,14 @@ struct FinalOutput {
     artifact: Option<Artifact>,
 }
 
+#[derive(Serialize)]
+struct AuditArtifact {
+    #[serde(flatten)]
+    artifact: Artifact,
+    from_byte: u64,
+    origin: &'static str,
+}
+
 /// A local file index, deliberately separate from the unchanged v1 receipts.
 #[derive(Serialize)]
 struct Index<'a> {
@@ -101,6 +135,7 @@ struct Index<'a> {
     final_output: FinalOutput,
     receipt: Artifact,
     learning_trace: Artifact,
+    audit: AuditArtifact,
 }
 
 impl Capture {
@@ -146,10 +181,52 @@ impl Capture {
                 "the reserved capture directory is outside its selected external parent".into(),
             );
         }
+        let audit_directory = directory.join(AUDIT_DIRECTORY);
+        // Reuse the executor's secure, durable audit initialization. This
+        // writer is dropped before the run opens its own writer in the same
+        // fresh directory; no empty origin is guessed from an absent file.
+        drop(
+            AuditLog::new(&audit_directory)
+                .map_err(|err| format!("cannot initialize the capture's private audit: {err}"))?,
+        );
+        let audit_offset =
+            learning_trace::audit_offset(&audit_directory.join(learning_trace::AUDIT_FILE))
+                .ok_or_else(|| "cannot measure the capture's initial audit length".to_owned())?;
+        if audit_offset != 0 {
+            return Err("the capture's initial audit is not empty".into());
+        }
+        sync_directory(&directory)?;
         sync_directory(&parent)?;
         Ok(Self {
             directory,
-            capture_id,
+            id: capture_id,
+            audit_directory,
+            audit_offset,
+        })
+    }
+
+    pub(super) fn audit_dir(&self) -> &Path {
+        &self.audit_directory
+    }
+
+    pub(super) fn audit_path(&self) -> PathBuf {
+        self.audit_directory.join(learning_trace::AUDIT_FILE)
+    }
+
+    pub(super) fn audit_offset(&self) -> u64 {
+        self.audit_offset
+    }
+
+    /// Called after the executor and its writer have been dropped.
+    pub(super) fn retain_audit(&self) -> Result<RetainedAudit, String> {
+        let bytes = read_audit_file(&self.audit_path())?;
+        learning_trace::capture_audit_records(&bytes)?;
+        self.write_new(AUDIT_SNAPSHOT, &bytes)?;
+        sync_directory(&self.directory)?;
+        Ok(RetainedAudit {
+            path: self.directory.join(AUDIT_SNAPSHOT),
+            bytes,
+            offset: self.audit_offset,
         })
     }
 
@@ -163,7 +240,9 @@ impl Capture {
         summary: &RunSummary,
         receipt: &ReadinessReceipt,
         trace: &Trace,
+        audit: &RetainedAudit,
     ) -> Result<Retained, String> {
+        let audit_artifact = self.check_audit(audit, trace, summary)?;
         // The existing trace builder reads the receipt from its retained
         // location. Refuse a broken join rather than publishing an index for
         // evidence that no longer describes the supplied run.
@@ -177,6 +256,8 @@ impl Capture {
             || trace.receipt.path != receipt_path.display().to_string()
             || trace.task_id != receipt.task_id
             || trace.contract.digest != receipt.contract_digest
+            || trace.contract.allowlist != receipt.contract.allowlist
+            || trace.contract.allowlist_source != receipt.contract.allowlist_source
             || trace.recorded_at != receipt.measured_at
             || receipt.run.completed != completed
             || receipt.run.reason != reason
@@ -208,8 +289,8 @@ impl Capture {
             None
         };
         let index = Index {
-            format_version: 1,
-            capture_id: &self.capture_id,
+            format_version: 2,
+            capture_id: &self.id,
             identity_scope: "local_capture",
             capture_complete: true,
             task_acceptance: "not_assessed",
@@ -225,11 +306,41 @@ impl Capture {
             final_output,
             receipt: receipt_artifact,
             learning_trace: trace_artifact,
+            audit: audit_artifact,
         };
         self.publish_index(&json_bytes(&index)?)?;
         Ok(Retained {
             index_path: self.directory.join(INDEX),
             delivery_refusal,
+        })
+    }
+
+    fn check_audit(
+        &self,
+        audit: &RetainedAudit,
+        trace: &Trace,
+        summary: &RunSummary,
+    ) -> Result<AuditArtifact, String> {
+        let expected_path = self.directory.join(AUDIT_SNAPSHOT);
+        if audit.path != expected_path
+            || audit.offset != self.audit_offset
+            || audit.offset != 0
+            || trace.audit.path != expected_path.display().to_string()
+            || trace.audit.from_byte != audit.offset
+            || trace.audit.slice_unbounded
+        {
+            return Err("the capture's trace and retained audit have different origins".into());
+        }
+        let retained = read_audit_file(&expected_path)?;
+        let live = read_audit_file(&self.audit_path())?;
+        if retained != audit.bytes || live != audit.bytes {
+            return Err("the capture's audit changed after its exact bytes were retained".into());
+        }
+        learning_trace::check_capture_audit(&retained, trace, summary)?;
+        Ok(AuditArtifact {
+            artifact: Artifact::of(AUDIT_SNAPSHOT, &retained),
+            from_byte: audit.offset,
+            origin: "capture_owned_directory",
         })
     }
 
@@ -271,6 +382,36 @@ impl Capture {
         drop(fs::remove_file(pending));
         Ok(())
     }
+}
+
+/// Bounded reads under the same stable, operator-controlled parent assumption
+/// as the capture itself. Existing symlinks and nonregular files are refused;
+/// this is not protection from hostile concurrent ancestor replacement.
+fn read_audit_file(path: &Path) -> Result<Vec<u8>, String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|err| format!("cannot inspect the capture audit: {err}"))?;
+    let limit = u64::try_from(MAX_CAPTURE_AUDIT_BYTES)
+        .map_err(|_| "the capture audit limit is unsupported on this platform".to_owned())?;
+    if !metadata.file_type().is_file() || metadata.len() > limit {
+        return Err("the capture audit must be a regular file of at most 16 MiB".into());
+    }
+    let file = File::open(path).map_err(|err| format!("cannot open the capture audit: {err}"))?;
+    let opened = file
+        .metadata()
+        .map_err(|err| format!("cannot inspect the opened capture audit: {err}"))?;
+    if !opened.is_file() || opened.len() > limit {
+        return Err("the opened capture audit is not a bounded regular file".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("cannot read the capture audit: {err}"))?;
+    if bytes.len() > MAX_CAPTURE_AUDIT_BYTES
+        || u64::try_from(bytes.len()).ok() != Some(opened.len())
+    {
+        return Err("the capture audit exceeded its limit or changed during the read".into());
+    }
+    Ok(bytes)
 }
 
 fn json_bytes(value: &impl Serialize) -> Result<Vec<u8>, String> {
@@ -349,8 +490,9 @@ mod tests {
         summary: &RunSummary,
         receipt: &ReadinessReceipt,
         binding: &ContractBinding,
-    ) -> Trace {
-        crate::learning_trace::build(
+    ) -> (Trace, RetainedAudit) {
+        let audit = capture.retain_audit().unwrap();
+        let trace = crate::learning_trace::build_from_audit_bytes(
             &crate::learning_trace::Sources {
                 task_id: &receipt.task_id,
                 binding,
@@ -359,14 +501,17 @@ mod tests {
                 source_is_argana: false,
                 worktree_sha: receipt.worktree.sha.clone(),
                 receipt_path: &capture.directory.join(RECEIPT),
-                audit_path: root.join("absent-audit.log"),
-                audit_offset: None,
+                audit_path: audit.path().to_path_buf(),
+                audit_offset: Some(audit.offset()),
                 produced_by: receipt.produced_by.clone(),
                 recorded_at: receipt.measured_at.clone(),
             },
             summary,
             root,
+            audit.bytes(),
         )
+        .unwrap();
+        (trace, audit)
     }
 
     #[test]
@@ -381,8 +526,8 @@ mod tests {
             let capture = Capture::prepare(parent.path(), root.path()).unwrap();
             let (summary, receipt, binding) = fixture(root.path(), text);
             capture.write_receipt(&receipt).unwrap();
-            let trace = trace_for(&capture, root.path(), &summary, &receipt, &binding);
-            let retained = capture.finish(&summary, &receipt, &trace).unwrap();
+            let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
+            let retained = capture.finish(&summary, &receipt, &trace, &audit).unwrap();
             assert_eq!(retained.delivery_refusal, Some(code));
             assert_eq!(verdict_of(&summary), (true, "Completed".into()));
             let index: serde_json::Value =
@@ -473,9 +618,9 @@ mod tests {
         let capture = Capture::prepare(parent.path(), root.path()).unwrap();
         let (summary, receipt, binding) = fixture(root.path(), Some("Assessment\n"));
         capture.write_receipt(&receipt).unwrap();
-        let trace = trace_for(&capture, root.path(), &summary, &receipt, &binding);
+        let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
         fs::create_dir(capture.directory.join(TRACE)).unwrap();
-        assert!(capture.finish(&summary, &receipt, &trace).is_err());
+        assert!(capture.finish(&summary, &receipt, &trace, &audit).is_err());
         assert_eq!(
             fs::read(capture.directory.join(ANSWER)).unwrap(),
             b"Assessment\n"
@@ -491,9 +636,9 @@ mod tests {
         let capture = Capture::prepare(parent.path(), root.path()).unwrap();
         let (summary, receipt, binding) = fixture(root.path(), Some("Assessment"));
         capture.write_receipt(&receipt).unwrap();
-        let trace = trace_for(&capture, root.path(), &summary, &receipt, &binding);
+        let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
         fs::write(capture.directory.join(INDEX), b"preexisting index").unwrap();
-        assert!(capture.finish(&summary, &receipt, &trace).is_err());
+        assert!(capture.finish(&summary, &receipt, &trace, &audit).is_err());
         assert_eq!(
             fs::read(capture.directory.join(INDEX)).unwrap(),
             b"preexisting index"
@@ -508,9 +653,9 @@ mod tests {
         let capture = Capture::prepare(parent.path(), root.path()).unwrap();
         let (summary, receipt, binding) = fixture(root.path(), Some("Assessment"));
         let path = capture.write_receipt(&receipt).unwrap();
-        let trace = trace_for(&capture, root.path(), &summary, &receipt, &binding);
+        let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
         fs::write(path, b"different receipt").unwrap();
-        assert!(capture.finish(&summary, &receipt, &trace).is_err());
+        assert!(capture.finish(&summary, &receipt, &trace, &audit).is_err());
         assert!(!capture.directory.join(ANSWER).exists());
         assert!(!capture.directory.join(INDEX).exists());
     }
@@ -519,3 +664,11 @@ mod tests {
 #[cfg(test)]
 #[path = "capture_integration_tests.rs"]
 mod integration_tests;
+
+#[cfg(test)]
+#[path = "capture_audit_tests.rs"]
+mod audit_tests;
+
+#[cfg(test)]
+#[path = "capture_audit_regression.rs"]
+mod audit_regression;

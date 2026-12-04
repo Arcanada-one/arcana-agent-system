@@ -5,7 +5,6 @@
 
 use super::*;
 use std::sync::atomic::AtomicUsize;
-use std::sync::Arc;
 
 use arcana_connectors::contract_source::FileContractSource;
 use arcana_core::connector::{
@@ -15,13 +14,10 @@ use arcana_core::contract::{verify, ContractDocument};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use tokio_util::sync::CancellationToken;
 
-use crate::effect;
 use crate::learning_trace;
 use crate::receipt;
-use crate::run::{assemble, driver_config, summarize, RunRequest};
-use crate::workspace::WorkspacePolicy;
+use crate::run::{execute_with_test_connector, RunRequest};
 
 const TASK: &str = "synthetic-retention-task";
 const SEED: &[u8] = b"# Protected source fixture\n";
@@ -79,6 +75,7 @@ fn verify_retained_files(
 ) -> Value {
     let bytes = fs::read(&retained.index_path).unwrap();
     let index: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(index["format_version"], 2);
     assert_eq!(index["capture_complete"], true);
     assert_eq!(index["identity_scope"], "local_capture");
     assert_eq!(index["task_acceptance"], "not_assessed");
@@ -94,15 +91,22 @@ fn verify_retained_files(
         fs::read(capture.directory.join(ANSWER)).unwrap(),
         answer.as_bytes()
     );
-    for (field, name) in [("receipt", RECEIPT), ("learning_trace", TRACE)] {
+    for (field, name) in [
+        ("receipt", RECEIPT),
+        ("learning_trace", TRACE),
+        ("audit", "audit.jsonl"),
+    ] {
         let actual = fs::read(capture.directory.join(name)).unwrap();
+        assert_eq!(index[field]["path"], name);
         assert_eq!(index[field]["bytes"], actual.len());
         assert_eq!(index[field]["sha256"], digest_of(&actual));
     }
+    assert_eq!(index["audit"]["from_byte"], 0);
+    assert_eq!(index["audit"]["origin"], "capture_owned_directory");
     index
 }
 
-fn read_request(
+pub(super) fn read_request(
     work: &Path,
     binding: arcana_core::contract::ContractBinding,
     expectation: EffectExpectation,
@@ -129,35 +133,29 @@ async fn capture_read(
     answer: &'static str,
     expectation: EffectExpectation,
 ) -> (PathBuf, Value) {
-    let audit = TempDir::new().unwrap();
-    let audit_path = audit.path().join(learning_trace::AUDIT_FILE);
     let contract: ContractDocument =
         serde_json::from_slice(&fs::read(contract_path).unwrap()).unwrap();
     let binding = verify(&contract.digest, &contract).unwrap();
     let capture = Capture::prepare(evidence, work).unwrap();
+    let (audit_directory, audit_offset) = crate::work_item::audit_selection(Some(&capture));
+    let audit_path = audit_directory.join(learning_trace::AUDIT_FILE);
+    assert_eq!(audit_path, capture.audit_path());
+    assert_eq!(audit_offset, Some(0));
+    assert_eq!(learning_trace::audit_offset(&audit_path), Some(0));
     let protected_before = fs::read(work.join("README.md")).unwrap();
-    let policy = Arc::new(WorkspacePolicy::new(work).unwrap());
-    let workspace = assemble(
-        work,
-        &policy,
+    let request = read_request(work, binding.clone(), expectation);
+    // Exercise the same audit selection and execution body as the admitted
+    // path. Only the model connector is replaced with a deterministic script.
+    let summary = execute_with_test_connector(
+        &request,
+        audit_directory,
         Box::new(ScriptedRead {
             answer,
             turn: AtomicUsize::new(0),
         }),
-        audit.path().to_path_buf(),
-        Some(binding.clone()),
     )
+    .await
     .unwrap();
-    let request = read_request(work, binding.clone(), expectation);
-    let config = driver_config(&request, &workspace.tools, work);
-    assert!(config.require_action);
-    let audit_offset = learning_trace::audit_offset(&audit_path);
-    let before = effect::snapshot(work);
-    let out = workspace
-        .session
-        .run_task(&request.prompt, config, CancellationToken::new())
-        .await;
-    let summary = summarize(work, &before, out, expectation);
     let expected_completed = expectation == EffectExpectation::ReadOnly;
     assert_eq!(verdict_of(&summary).0, expected_completed);
     assert_eq!(summary.effect.tree_changed, Some(false));
@@ -176,8 +174,11 @@ async fn capture_read(
         &[],
     );
     let retained_receipt = capture.write_receipt(&built).unwrap();
-    let trace = learning_trace::build(
-        &learning_trace::Sources {
+    let (retained, trace) = crate::work_item::finish_capture(
+        &capture,
+        &summary,
+        &built,
+        learning_trace::Sources {
             task_id: TASK,
             binding: &binding,
             contract_source: "file",
@@ -190,28 +191,35 @@ async fn capture_read(
             produced_by: "synthetic-capture-control".to_owned(),
             recorded_at: built.measured_at.clone(),
         },
-        &summary,
         work,
-    );
+    )
+    .unwrap();
+    assert_eq!(trace.schema, "LearningTraceCandidate/v1");
+    assert_eq!(built.schema, "ReadinessReceipt/v1");
+    assert_eq!(trace.audit.from_byte, 0);
+    assert!(!trace.audit.slice_unbounded);
     assert!(trace.capability_witness.agrees);
-    let retained = capture.finish(&summary, &built, &trace).unwrap();
     assert_eq!(retained.delivery_refusal, None);
     let protected_after = fs::read(work.join("README.md")).unwrap();
     assert_eq!(protected_before, SEED);
     assert_eq!(protected_after, protected_before);
     assert!(!work.join("receipts").exists());
     let index = verify_retained_files(&capture, &retained, work, answer, expected_completed);
-    let audit_bytes = fs::read(&audit_path).unwrap();
+    let retained_audit_path = capture.directory.join("audit.jsonl");
+    let audit_bytes = fs::read(&retained_audit_path).unwrap();
+    assert_eq!(audit_bytes, fs::read(&audit_path).unwrap());
+    assert_eq!(trace.audit.path, retained_audit_path.display().to_string());
     let observation = json!({
         "case": if expected_completed { "read-only-capture" } else { "artefact-negative-capture" },
         "native_outcome": {"completed":verdict_of(&summary).0,"reason":verdict_of(&summary).1},
         "native_effect": summary.effect,
         "exact_final_output": answer,
         "artifacts": [artifact(&capture.directory, ANSWER), artifact(&capture.directory, RECEIPT),
-                      artifact(&capture.directory, TRACE), artifact(&capture.directory, INDEX)],
-        "audit": {"path":audit_path.display().to_string(),"bytes":audit_bytes.len(),
+                      artifact(&capture.directory, TRACE), artifact(&capture.directory, INDEX),
+                      artifact(&capture.directory, "audit.jsonl")],
+        "audit": {"path":retained_audit_path.display().to_string(),"bytes":audit_bytes.len(),
             "sha256":digest_of(&audit_bytes),"utf8":String::from_utf8(audit_bytes).unwrap(),
-            "scope":"exact synthetic audit retained before temporary directory cleanup"},
+            "scope":"exact capture-owned audit retained before full capture.finish"},
         "protected_source": {"path":"README.md","before_bytes":protected_before.len(),
             "after_bytes":protected_after.len(),"before_sha256":digest_of(&protected_before),
             "after_sha256":digest_of(&protected_after),"after_scope":"after full capture.finish"},
