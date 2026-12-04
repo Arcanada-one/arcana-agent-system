@@ -180,7 +180,11 @@ does not decode `choices[].finish_reason` either), so an open fence is the only
 local evidence there is.
 
 Every tool call, allowed or denied, is appended to the audit log named on the
-second line of stdout (`~/.local/state/arcana/run/audit.log`, mode 0600).
+run's stdout (normally `~/.local/state/arcana/run/audit.log`, mode 0600).
+An admitted work-item run with `--evidence-dir` instead uses a private journal
+inside its fresh capture and retains its exact bytes as `audit.jsonl`. Its
+trace and local version-2 index identify that snapshot; the ordinary shared-log
+route is unchanged when evidence capture is not selected.
 
 ## Which model the run uses
 
@@ -223,8 +227,12 @@ that said why — which is why `mc_usage.model_source` now sits beside
 
 ## The receipt of a paid run is not committed
 
-`arcana run --work-item <id>` writes `receipts/ReadinessReceipt-<id>.json` into
-the worktree it ran in. That file belongs in the pull request body, in an
+By default, `arcana run --work-item <id>` writes
+`receipts/ReadinessReceipt-<id>.json` into the worktree it ran in. The optional
+[external evidence directory](run-work-item-under-kc2-contract.md#retain-a-read-only-assessment)
+retains the receipt, exact answer, trace and bounded private audit snapshot in
+a separate capture instead.
+That file belongs in the pull request body, in an
 attachment, or under the dispatcher's `runs/` directory — **not** in the
 repository tree.
 

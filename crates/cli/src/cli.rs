@@ -140,9 +140,9 @@ pub enum Cmd {
         /// `--prompt`. A work item with no `contractDigest` is refused with
         /// `CONTRACT_MISSING` before the first model call, and a contract
         /// whose bytes do not hash to that digest with
-        /// `CONTRACT_DIGEST_MISMATCH`. The run writes
-        /// `receipts/ReadinessReceipt-<id>.json` and never changes the work
-        /// item's status.
+        /// `CONTRACT_DIGEST_MISMATCH`. By default the run writes
+        /// `receipts/ReadinessReceipt-<id>.json`; `--evidence-dir` selects an
+        /// external capture instead. Neither changes the work item's status.
         ///
         /// Reads the agent key from the file named by
         /// `ARCANA_MUNERAL_KEY_FILE`.
@@ -174,6 +174,20 @@ pub enum Cmd {
         /// sha256 of the bytes that reached the prompt.
         #[arg(long, value_name = "PATH", requires = "work_item")]
         ground_truth: Vec<PathBuf>,
+        /// Retain the exact final answer, receipt and learning trace in a new
+        /// local capture directory below this existing external directory.
+        ///
+        /// Requires a work item. The directory must resolve outside the
+        /// workspace and remain under the operator's control during the run.
+        /// Capture failures return non-zero; capture is not task acceptance.
+        /// The task-run authority gate still applies before any capture starts.
+        #[arg(
+            long,
+            value_name = "DIRECTORY",
+            requires = "work_item",
+            conflicts_with_all = ["prompt", "prompt_stdin"]
+        )]
+        evidence_dir: Option<PathBuf>,
         /// Read the task from stdin. Preferred for anything with quotes,
         /// newlines, or shell metacharacters in it.
         #[arg(long)]

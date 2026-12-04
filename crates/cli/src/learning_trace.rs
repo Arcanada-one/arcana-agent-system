@@ -50,6 +50,11 @@ pub const SCHEMA: &str = "LearningTraceCandidate/v1";
 /// its own side.
 pub const AUDIT_FILE: &str = "audit.log";
 
+/// Maximum exact audit snapshot accepted by the opt-in capture path.
+///
+/// The ordinary path-based trace builder retains its existing behavior.
+pub const MAX_CAPTURE_AUDIT_BYTES: usize = 16 * 1024 * 1024;
+
 /// The third verdict, spelled the way the ecosystem spells it everywhere else.
 pub const NOT_MEASURED: &str = "not_measured";
 
@@ -226,6 +231,39 @@ pub struct Sources<'a> {
 /// Build the trace for a finished contract-bound run.
 #[must_use]
 pub fn build(sources: &Sources, summary: &RunSummary, root: &Path) -> Trace {
+    let records = read_audit_slice(&sources.audit_path, sources.audit_offset.unwrap_or(0));
+    build_from_records(sources, summary, root, &records)
+}
+
+/// Build the unchanged v1 trace from an exact, bounded capture snapshot.
+///
+/// This does not open `sources.audit_path`: that path names the retained bytes
+/// supplied by the caller. Receipt hashing and all trace derivation are shared
+/// with [`build`]. A measured zero origin is required for this complete-file
+/// route; an unmeasured or partial shared-log slice must use the ordinary path.
+///
+/// # Errors
+/// Refuses an unmeasured/nonzero origin, oversized bytes, invalid UTF-8,
+/// incomplete JSON lines, or records the capture reader cannot interpret.
+pub fn build_from_audit_bytes(
+    sources: &Sources,
+    summary: &RunSummary,
+    root: &Path,
+    audit_bytes: &[u8],
+) -> Result<Trace, String> {
+    if sources.audit_offset != Some(0) {
+        return Err("a capture trace requires a measured zero audit origin".into());
+    }
+    let records = capture_audit_records(audit_bytes)?;
+    Ok(build_from_records(sources, summary, root, &records))
+}
+
+fn build_from_records(
+    sources: &Sources,
+    summary: &RunSummary,
+    root: &Path,
+    records: &[Value],
+) -> Trace {
     // The effect-aware verdict, not `reason.is_success()`. A run the model
     // declared finished while leaving the working tree byte-for-byte unchanged
     // is `NoEffect` (A2-285), and a trace that recorded it as a completed run
@@ -234,28 +272,10 @@ pub fn build(sources: &Sources, summary: &RunSummary, root: &Path) -> Trace {
     let (completed, reason) = crate::run::verdict_of(summary);
     let out = &summary.out;
     let slice_unbounded = sources.audit_offset.is_none();
-    let records = read_audit_slice(&sources.audit_path, sources.audit_offset.unwrap_or(0));
-    let steps = steps_from(&records, sources.binding);
+    let steps = steps_from(records, |tool| sources.binding.admits(tool));
     let capability_set = capability_set(&steps);
     let capability_witness = witness_of(out, &capability_set);
-    let negative_reason = if !completed {
-        Some("run_did_not_complete".to_owned())
-    } else if !capability_witness.agrees {
-        Some("capability_witness_disagreed".to_owned())
-    } else {
-        // There is deliberately no `capability_set.is_empty()` arm left here.
-        // It was written before this branch rebased onto A2-285, and that card
-        // made it unreachable: `verdict_of` already refuses a success-reason
-        // run with zero executed calls as `NoAction`, so `completed` implies
-        // `tool_calls > 0`; `tool_calls` and `executed_tools` are incremented
-        // on the one same line of the agent loop, so the driver's set is then
-        // non-empty; and a non-empty driver set against an empty derived one
-        // is a disagreement, caught one arm above. An arm no input can reach
-        // is a verdict that can never be wrong, which is not the same as being
-        // right. (Ingesters still handle the reason: a trace may come from an
-        // older writer, and `kc2_execution_learning.py` derives its own.)
-        None
-    };
+    let negative_reason = negative_reason(completed, &capability_witness);
     Trace {
         schema: SCHEMA,
         recorded_at: sources.recorded_at.clone(),
@@ -319,6 +339,134 @@ pub fn build(sources: &Sources, summary: &RunSummary, root: &Path) -> Trace {
     }
 }
 
+fn negative_reason(completed: bool, witness: &CapabilityWitness) -> Option<String> {
+    if !completed {
+        Some("run_did_not_complete".to_owned())
+    } else if !witness.agrees {
+        Some("capability_witness_disagreed".to_owned())
+    } else {
+        // No empty-set special case: the native verdict already rejects
+        // successful runs with zero executed calls, and a witness mismatch
+        // remains negative rather than being silently repaired.
+        None
+    }
+}
+
+/// Parse complete capture JSONL without the legacy reader's lossy filtering.
+pub(crate) fn capture_audit_records(bytes: &[u8]) -> Result<Vec<Value>, String> {
+    if bytes.len() > MAX_CAPTURE_AUDIT_BYTES {
+        return Err("the capture audit exceeds its 16 MiB limit".into());
+    }
+    if !bytes.is_empty() && bytes.last() != Some(&b'\n') {
+        return Err("the capture audit ends with an incomplete record".into());
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| "the capture audit is not complete UTF-8".to_owned())?;
+    let records = text
+        .lines()
+        .map(|line| {
+            let record: Value = serde_json::from_str(line)
+                .map_err(|_| "the capture audit contains an invalid JSON record".to_owned())?;
+            if !record.is_object() || record.get("version").and_then(Value::as_u64) != Some(2) {
+                return Err("the capture audit contains an unsupported record".into());
+            }
+            match record.get("phase").and_then(Value::as_str) {
+                Some("decision" | "result") => {
+                    if record
+                        .get("invocation_id")
+                        .and_then(Value::as_u64)
+                        .is_none()
+                        || record
+                            .get("tool")
+                            .and_then(Value::as_str)
+                            .is_none_or(str::is_empty)
+                    {
+                        return Err("the capture audit has an invalid invocation identity".into());
+                    }
+                }
+                Some("run" | "supervisor") => {}
+                _ => return Err("the capture audit contains an unsupported phase".into()),
+            }
+            Ok(record)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    check_capture_invocations(&records)?;
+    Ok(records)
+}
+
+/// Reject ambiguous associations in the selected, single-executor capture.
+/// A decision without a result may record interruption or audit failure. Keep
+/// it incomplete; the shared trace derivation and capability witness must not
+/// invent its outcome. This is neither a full audit schema nor authentication.
+fn check_capture_invocations(records: &[Value]) -> Result<(), String> {
+    let mut decisions = std::collections::BTreeMap::new();
+    for record in records {
+        let phase = record.get("phase").and_then(Value::as_str).unwrap_or("");
+        if !matches!(phase, "decision" | "result") {
+            continue;
+        }
+        let id = record
+            .get("invocation_id")
+            .and_then(Value::as_u64)
+            .filter(|id| *id > 0)
+            .ok_or_else(|| "the capture audit has an invalid invocation identity".to_owned())?;
+        let tool = record
+            .get("tool")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "the capture audit has an invalid tool identity".to_owned())?;
+        if phase == "decision" {
+            if decisions.insert(id, (tool, false)).is_some() {
+                return Err("the capture audit repeats a decision invocation".into());
+            }
+        } else {
+            let (expected_tool, result_seen) = decisions
+                .get_mut(&id)
+                .ok_or_else(|| "the capture audit result has no preceding decision".to_owned())?;
+            if tool != *expected_tool || *result_seen {
+                return Err("the capture audit has an ambiguous result association".into());
+            }
+            *result_seen = true;
+        }
+    }
+    Ok(())
+}
+
+/// Re-derive the retained audit projection without creating a contract binding.
+///
+/// Membership is a consistency check against the trace's declared allowlist,
+/// not source eligibility, enforcement evidence, or task-run authority.
+pub(crate) fn check_capture_audit(
+    bytes: &[u8],
+    trace: &Trace,
+    summary: &RunSummary,
+) -> Result<(), String> {
+    let records = capture_audit_records(bytes)?;
+    let steps = steps_from(&records, |tool| {
+        trace.contract.allowlist.iter().any(|name| name == tool)
+    });
+    let capabilities = capability_set(&steps);
+    let witness = witness_of(&summary.out, &capabilities);
+    let (completed, reason) = crate::run::verdict_of(summary);
+    let negative = negative_reason(completed, &witness);
+    let records_read = u32::try_from(records.len())
+        .map_err(|_| "the capture audit has too many records".to_owned())?;
+    if trace.audit.records_read != records_read
+        || trace.steps != steps
+        || trace.capability_set != capabilities
+        || trace.capability_witness.driver_set != witness.driver_set
+        || trace.capability_witness.agrees != witness.agrees
+        || trace.outcome.completed != completed
+        || trace.outcome.reason != reason
+        || trace.outcome.negative != negative.is_some()
+        || trace.outcome.negative_reason != negative
+    {
+        return Err(
+            "the trace does not describe the exact retained audit and native outcome".into(),
+        );
+    }
+    Ok(())
+}
+
 /// Length of `path` in bytes, to be taken BEFORE the run starts.
 ///
 /// `None` when the file does not exist yet (the ordinary first-run case) is
@@ -350,7 +498,7 @@ fn read_audit_slice(path: &Path, offset: u64) -> Vec<Value> {
 }
 
 /// Pair the decision and result records by `invocation_id`, in decision order.
-fn steps_from(records: &[Value], binding: &ContractBinding) -> Vec<Step> {
+fn steps_from(records: &[Value], admits: impl Fn(&str) -> bool) -> Vec<Step> {
     let field = |value: &Value, key: &str| {
         value
             .get(key)
@@ -373,7 +521,7 @@ fn steps_from(records: &[Value], binding: &ContractBinding) -> Vec<Step> {
         steps.push(Step {
             seq: u32::try_from(steps.len() + 1).unwrap_or(u32::MAX),
             invocation_id,
-            admitted_by_contract: binding.admits(&tool),
+            admitted_by_contract: admits(&tool),
             decision: field(record, "decision"),
             layer: field(record, "layer"),
             outcome: result.and_then(|value| field(value, "outcome")),

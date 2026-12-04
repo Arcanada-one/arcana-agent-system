@@ -305,6 +305,52 @@ async fn run_async(request: &RunRequest) -> i32 {
 /// An operator-facing message for every way the run could not START. A run
 /// that started and failed returns `Ok` with the terminal reason inside.
 pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
+    execute_with_audit_dir(request, audit_dir()).await
+}
+
+/// Execute with the audit sink selected by the admitted work-item path.
+/// Ordinary runs retain their existing shared sink through [`execute`].
+pub(crate) async fn execute_with_audit_dir(
+    request: &RunRequest,
+    audit_directory: PathBuf,
+) -> Result<RunSummary, String> {
+    execute_using(request, audit_directory, live_connector).await
+}
+
+// The seam exists only in the unit-test library. The shipped CLI still has
+// one live connector constructor, with no offline or authority override.
+#[cfg(test)]
+pub(crate) async fn execute_with_test_connector(
+    request: &RunRequest,
+    audit_directory: PathBuf,
+    connector: Box<dyn ModelConnector>,
+) -> Result<RunSummary, String> {
+    execute_using(request, audit_directory, |_| Ok(connector)).await
+}
+
+fn live_connector(timeout: Option<Duration>) -> Result<Box<dyn ModelConnector>, String> {
+    // This production constructor pins the origin and refuses an override.
+    // Failure never selects an offline connector.
+    let client = arcana_connectors::ModelConnectorClient::try_from_env_with_timeout(timeout)
+        .map_err(|err| format!("the Model Connector is unavailable: {err}"))?;
+    println!(
+        "model budget: {}s per attempt, waiting up to {}s for a reply, \
+{}s to connect",
+        client.request_timeout().as_secs(),
+        client.http_wait().as_secs(),
+        client.connect_timeout().as_secs(),
+    );
+    Ok(Box::new(client))
+}
+
+async fn execute_using<F>(
+    request: &RunRequest,
+    audit_directory: PathBuf,
+    make_connector: F,
+) -> Result<RunSummary, String>
+where
+    F: FnOnce(Option<Duration>) -> Result<Box<dyn ModelConnector>, String>,
+{
     let root = match request.cwd.canonicalize() {
         Ok(root) if root.is_dir() => root,
         Ok(root) => {
@@ -341,33 +387,13 @@ pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
         Err(err) => return Err(format!("workspace policy: {err}")),
     };
 
-    // `try_from_env` is the production constructor: it pins the Model
-    // Connector origin and refuses an override. A headless run that cannot go
-    // live must say so and stop — never quietly become an offline replay.
-    let connector: Box<dyn ModelConnector> =
-        match arcana_connectors::ModelConnectorClient::try_from_env_with_timeout(
-            request.request_timeout,
-        ) {
-            Ok(client) => {
-                println!(
-                    "model budget: {}s per attempt, waiting up to {}s for a reply, \
-{}s to connect",
-                    client.request_timeout().as_secs(),
-                    client.http_wait().as_secs(),
-                    client.connect_timeout().as_secs(),
-                );
-                Box::new(client)
-            }
-            Err(err) => {
-                return Err(format!("the Model Connector is unavailable: {err}"));
-            }
-        };
+    let connector = make_connector(request.request_timeout)?;
 
     let workspace = match assemble(
         &root,
         &policy,
         connector,
-        audit_dir(),
+        audit_directory,
         request.contract.clone(),
     ) {
         Ok(workspace) => workspace,
@@ -422,6 +448,8 @@ pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
     let (cancel, turn_guard) = crate::interrupt::arm(interrupt.as_ref());
     let out = session.run_task(&request.prompt, config, cancel).await;
     drop(turn_guard);
+    // Close the executor's audit writer before a capture seals its bytes.
+    drop(session);
     release_sandbox_home(&sandbox_home);
 
     Ok(summarize(&root, &before, out, request.expect_effect))
@@ -504,7 +532,7 @@ pub fn driver_config(request: &RunRequest, tools: &[Arc<dyn Tool>], root: &Path)
             .collect(),
         None => tools.to_vec(),
     };
-    config.system_prompt = Some(system_prompt(&admitted, root));
+    config.system_prompt = Some(system_prompt_for(&admitted, root, request.expect_effect));
     if let Some(units) = request.context_budget {
         config.context_budget_units = units;
     }
@@ -526,7 +554,8 @@ pub fn driver_config(request: &RunRequest, tools: &[Arc<dyn Tool>], root: &Path)
     // sentence, because a refusal quotes the argument or the path that caused
     // it — so this is the only place the reason is written down.
     config.denied_call_dir = Some(root.join(DENIED_DIR));
-    // Nobody reads the prose of a headless run, so prose alone cannot end it.
+    // A read-only assessment still needs a real inspection. Returning text
+    // without any executed tool does not satisfy either expectation.
     config.require_action = true;
     config
 }
@@ -750,6 +779,14 @@ pub(crate) fn audit_dir() -> PathBuf {
 /// leave a model guessing at it (pilot A2-231: 78 turns lost to one flag).
 #[must_use]
 pub fn system_prompt(tools: &[Arc<dyn Tool>], root: &Path) -> String {
+    system_prompt_for(tools, root, EffectExpectation::Artefact)
+}
+
+fn system_prompt_for(
+    tools: &[Arc<dyn Tool>],
+    root: &Path,
+    expectation: EffectExpectation,
+) -> String {
     use std::fmt::Write as _;
 
     let mut catalogue = String::new();
@@ -764,9 +801,22 @@ pub fn system_prompt(tools: &[Arc<dyn Tool>], root: &Path) -> String {
             tool.input_schema()
         );
     }
+    let (action, delivery) = match expectation {
+        EffectExpectation::Artefact => (
+            "Nobody is watching this session, so nothing you print is an action; only a tool call is.",
+            "When the task is done, reply with a plain-text summary of what you changed and no fenced \
+block.",
+        ),
+        EffectExpectation::ReadOnly => (
+            "Use the permitted tools to inspect the sources; describing a tool call does not execute it.",
+            "When the task is done, return the assessment itself as nonempty plain text and no fenced \
+block. An unchanged working directory is allowed; you do not need to write a file to deliver \
+the assessment. Cite the inspected sources and distinguish findings from unknowns.",
+        ),
+    };
     format!(
         "You are an autonomous agent working on ONE task in the directory `{root}`. \
-Nobody is watching this session, so nothing you print is an action; only a tool call is.\n\
+{action}\n\
 \n\
 TOOL CALL FORMAT. To use a tool, reply with a single fenced block tagged `tool_call` \
 and nothing else:\n\
@@ -808,8 +858,7 @@ line that names the field and what was expected. That is a correction, not a ver
 the call and send it again. Sending the SAME refused call a second time, unchanged, ends \
 the run.\n\
 \n\
-When the task is done, reply with a plain-text summary of what you changed and no fenced \
-block.",
+{delivery}",
         root = root.display(),
         null_sink = crate::workspace::NULL_SINK,
         relative_path_remedy = crate::workspace::RELATIVE_PATH_REMEDY,

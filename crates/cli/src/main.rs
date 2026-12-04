@@ -52,16 +52,7 @@ fn main() {
             first_dispatch_model,
             first_dispatch_prompt_stdin,
         }) => {
-            let first_dispatch_prompt = if first_dispatch_prompt_stdin {
-                if let Ok(prompt) = read_first_dispatch_prompt_stdin() {
-                    Some(prompt)
-                } else {
-                    eprintln!("arcana demo: invalid first-dispatch prompt on stdin");
-                    std::process::exit(1);
-                }
-            } else {
-                None
-            };
+            let first_dispatch_prompt = resolve_demo_prompt(first_dispatch_prompt_stdin);
             std::process::exit(arcana_cli::demo::run_demo(
                 task,
                 live,
@@ -92,6 +83,7 @@ fn main() {
             work_item,
             contract_file,
             ground_truth,
+            evidence_dir,
             prompt_stdin,
             max_turns,
             max_cost_usd,
@@ -108,6 +100,7 @@ fn main() {
                 work_item,
                 contract_file,
                 ground_truth,
+                evidence_dir,
                 prompt_stdin,
                 max_turns,
                 max_cost_usd,
@@ -130,6 +123,20 @@ fn main() {
     }
 }
 
+/// Resolve the optional demo prompt before starting its dispatch.
+fn resolve_demo_prompt(from_stdin: bool) -> Option<String> {
+    if from_stdin {
+        if let Ok(prompt) = read_first_dispatch_prompt_stdin() {
+            Some(prompt)
+        } else {
+            eprintln!("arcana demo: invalid first-dispatch prompt on stdin");
+            std::process::exit(1);
+        }
+    } else {
+        None
+    }
+}
+
 /// Resolve the task text and hand the run to `arcana_cli::run`.
 #[allow(clippy::too_many_arguments)]
 fn run_headless(
@@ -138,6 +145,7 @@ fn run_headless(
     work_item: Option<String>,
     contract_file: Option<PathBuf>,
     ground_truth: Vec<PathBuf>,
+    evidence_dir: Option<PathBuf>,
     prompt_stdin: bool,
     max_turns: u32,
     max_cost_usd: Option<f64>,
@@ -163,6 +171,7 @@ fn run_headless(
             id,
             contract_file,
             ground_truth,
+            evidence_dir,
             run: arcana_cli::run::RunRequest {
                 cwd,
                 prompt: String::new(),
