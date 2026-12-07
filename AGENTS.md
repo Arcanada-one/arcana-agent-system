@@ -114,7 +114,7 @@ cargo build --release --target x86_64-unknown-linux-musl
 | HashiCorp Vault | Tailscale `:8200`, scoped service-account | `crates/connectors/vault.rs` |
 | Scrutator | Hybrid search | `crates/connectors/scrutator.rs` |
 | Long Term Memory | Memory hooks | `crates/connectors/ltm.rs` |
-| Ops Bot | `POST https://ops.arcanada.one/events` | `crates/connectors/ops_bot.rs` |
+| Ops Bot | `POST https://ops.arcanada.ai/events` | `crates/connectors/ops_bot.rs` |
 | Coworker | Native subprocess delegation | `crates/connectors/coworker.rs` |
 | Datarim runtime | `/dr-*` slash-команды → CLI dispatcher | `crates/cli/src/slash.rs` |
 

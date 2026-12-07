@@ -16,7 +16,7 @@ oidc_scopes:
 
 # Token surfaces consumed
 consumes:
-  - jwks                  # https://auth.arcanada.one/.well-known/jwks.json
+  - jwks                  # https://auth.arcanada.ai/.well-known/jwks.json
   - userinfo
   - device_authorization  # CLI device-code flow planned
   - arc_pat_*             # personal access tokens
