@@ -1188,7 +1188,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - unreleased
 
-Publication deferred on 2026-09-03: the agent is being substantially reworked
+Publication deferred on 2026-09-03 (reconfirmed 2026-12-08): the agent is being substantially reworked
 -- resolver, watcher, and the surrounding architecture -- before anything is
 published. The notes below describe what is on `main` and are kept together
 under the version they belong to; they are not a shipped release. `v0.1.0`

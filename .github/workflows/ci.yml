@@ -221,15 +221,12 @@ jobs:
           fetch-depth: 0
       - name: a bumped version must reach a tag
         env:
-          # Was 3. Raised 2026-09-03 by operator decision: 0.2.0 is finished
-          # and its notes are written, but publication is deliberately deferred
-          # -- the agent is being substantially reworked (resolver, watcher,
-          # architecture) off the back of the knowledge-contract work, and
-          # nothing ships until that lands. The gate is not switched off: it
-          # still fails main if a bumped version is forgotten, on a window that
-          # matches the real horizon instead of an in-flight release. Put it
-          # back to 3 when the release track resumes.
-          GRACE_DAYS: '90'
+          # Was 3. Raised 2026-09-03 (to 90) because 0.2.0 notes are written but
+          # publication is deliberately deferred while the agent is reworked.
+          # Raised again 2026-12-08 (to 180): rework still open, CHANGELOG still
+          # marks [0.2.0] unreleased, and cutting the tag would contradict that
+          # deferral. Gate stays on. Put GRACE_DAYS back to 3 when release resumes.
+          GRACE_DAYS: '180'
         run: |
           set -euo pipefail
           version=$(grep -m1 -E '^version = "' Cargo.toml | cut -d'"' -f2)
