@@ -185,9 +185,14 @@ jobs:
           # Auto-generated notes are commit subjects, which carry internal
           # tracker identifiers. The changelog is the curated public surface.
           test -s "$notes"
-          ! grep -nE '\b[A-Z]{2,8}-[0-9]{4}\b' "$notes" \
-            | grep -vE '\b(RUSTSEC|GHSA|CVE)-' \
-            | grep -q .
+          internal_id_pattern='\b[A-Z]{2,8}-[0-9]{4}\b'
+          public_id_pattern='\b(RUSTSEC|GHSA|CVE)-'
+          while IFS= read -r line || [ -n "$line" ]; do
+            if [[ "$line" =~ $internal_id_pattern ]] && ! [[ "$line" =~ $public_id_pattern ]]; then
+              printf '%s\n' 'internal tracking identifier in release notes' >&2
+              exit 1
+            fi
+          done < "$notes"
           cat "$notes"
 
       - name: Download exact platform payloads
