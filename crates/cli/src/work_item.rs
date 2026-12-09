@@ -34,7 +34,9 @@
 //! the control plane's to move, and an executor that closed its own work item
 //! would be the only witness to its own success.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 use arcana_connectors::contract_source::{
     ArganaContractClient, ContractSource, FileContractSource,
@@ -203,11 +205,30 @@ fn judge_readiness(id: &str, readiness: &WorkItemReadiness) -> Result<(), i32> {
 }
 
 async fn execute_admitted(
-    mut request: WorkItemRequest,
+    request: WorkItemRequest,
     item: WorkItem,
     source: Box<dyn ContractSource>,
     admitted: AdmittedContract,
 ) -> i32 {
+    execute_admitted_with_runner(request, item, source, admitted, |run, admitted| {
+        Box::pin(crate::run::execute_admitted(run, admitted))
+    })
+    .await
+}
+
+type AdmittedRunFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<crate::run::RunSummary, String>> + Send + 'a>>;
+
+async fn execute_admitted_with_runner<F>(
+    mut request: WorkItemRequest,
+    item: WorkItem,
+    source: Box<dyn ContractSource>,
+    admitted: AdmittedContract,
+    run_admitted: F,
+) -> i32
+where
+    F: for<'a> FnOnce(&'a RunRequest, &'a AdmittedContract) -> AdmittedRunFuture<'a>,
+{
     let binding = admitted.binding();
 
     // Before step 4, and therefore before the first billable call.
@@ -227,7 +248,7 @@ async fn execute_admitted(
     let audit_path = crate::run::audit_dir().join(learning_trace::AUDIT_FILE);
     let audit_offset = learning_trace::audit_offset(&audit_path);
 
-    let summary = match crate::run::execute(&request.run).await {
+    let summary = match run_admitted(&request.run, &admitted).await {
         Ok(summary) => summary,
         Err(err) => return refuse("RUN_NOT_STARTED", &err),
     };
@@ -498,4 +519,437 @@ fn refuse(code: &str, detail: &str) -> i32 {
     eprintln!("{}", refusal_line(code, detail));
     println!("{}", refusal_marker(code, detail));
     1
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod first_a_tests {
+    use super::*;
+    use arcana_connectors::contract_source::ContractSource;
+    use arcana_core::connector::{
+        ConnectorError, ConnectorResponse, ExecuteRequest, ModelConnector,
+    };
+    use arcana_core::contract::{digest_of, verify, ContractDocument as CoreContractDocument};
+    use arcana_core::contract_authority::{
+        AuthenticatedContractAuthority, AuthorityRefusal, AuthorityTrust, ContractAuthorityProvider,
+    };
+    use async_trait::async_trait;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct FixtureSource;
+    #[async_trait]
+    impl ContractSource for FixtureSource {
+        fn label(&self) -> &'static str {
+            "fixture"
+        }
+
+        fn origin(&self) -> String {
+            "memory://fixture".to_owned()
+        }
+        async fn fetch(
+            &self,
+            _: &str,
+        ) -> Result<arcana_core::contract::ContractDocument, arcana_core::contract::ContractRefusal>
+        {
+            Err(arcana_core::contract::ContractRefusal::Unavailable {
+                detail: "unused fixture fetch".to_owned(),
+            })
+        }
+    }
+
+    struct FixtureProvider {
+        task: String,
+        project: String,
+        subject: String,
+        digest: String,
+        generation: u64,
+        signature_verified: bool,
+    }
+    #[async_trait]
+    impl ContractAuthorityProvider for FixtureProvider {
+        async fn authenticate(
+            &self,
+            _: &arcana_core::contract::ContractBinding,
+            _: &WorkItemScope,
+        ) -> Result<AuthenticatedContractAuthority, arcana_core::contract_authority::AuthorityRefusal>
+        {
+            Ok(AuthenticatedContractAuthority {
+                contract_digest: self.digest.clone(),
+                task_id: self.task.clone(),
+                project_id: self.project.clone(),
+                subject_id: self.subject.clone(),
+                issuer: "fixture-issuer".into(),
+                audience: "fixture-task-run".into(),
+                verifier_pin: "fixture-verifier-v1".into(),
+                issuer_principal: "fixture-principal".into(),
+                issuer_incarnation: "fixture-incarnation".into(),
+                proposer_lineage: vec![
+                    format!("{}-proposer", self.task),
+                    format!("{}-proposer-inc", self.task),
+                ],
+                executor_lineage: vec![self.subject.clone(), format!("{}-executor-inc", self.task)],
+                signature_verified: self.signature_verified,
+                standing_verified: true,
+                issued_generation: self.generation,
+                current_generation: Some(self.generation),
+                revoked: false,
+            })
+        }
+    }
+
+    fn binding(label: &str) -> arcana_core::contract::ContractBinding {
+        let text = format!("synthetic read-only contract {label}");
+        let digest = digest_of(text.as_bytes());
+        let document: CoreContractDocument = serde_json::from_value(json!({
+            "digest": digest, "projection": text, "tools": {"allow": ["read"]}
+        }))
+        .unwrap();
+        verify(&digest, &document).unwrap()
+    }
+
+    fn trust() -> AuthorityTrust {
+        AuthorityTrust {
+            issuer: "fixture-issuer".into(),
+            audience: "fixture-task-run".into(),
+            verifier_pin: "fixture-verifier-v1".into(),
+        }
+    }
+
+    struct RefusingConnector(Arc<AtomicUsize>);
+    #[async_trait]
+    impl ModelConnector for RefusingConnector {
+        async fn execute(&self, _: ExecuteRequest) -> Result<ConnectorResponse, ConnectorError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(ConnectorError::Transport(
+                "fixture intentionally refuses model dispatch".into(),
+            ))
+        }
+    }
+
+    fn request(root: &Path) -> RunRequest {
+        RunRequest {
+            cwd: root.to_path_buf(),
+            prompt: "fixture task".into(),
+            max_turns: 1,
+            max_cost_usd: None,
+            model: None,
+            request_timeout: None,
+            context_budget: None,
+            tool_result_budget: None,
+            save_transcript: None,
+            contract: None,
+            expect_effect: crate::effect::EffectExpectation::Artefact,
+        }
+    }
+
+    fn work_item(
+        id: &str,
+        project: &str,
+        binding: &arcana_core::contract::ContractBinding,
+    ) -> WorkItem {
+        WorkItem {
+            id: id.into(),
+            project_id: Some(project.into()),
+            title: "fixture".into(),
+            description: Some("fixture".into()),
+            status: Some("ready".into()),
+            revision: Some(1),
+            updated_at: None,
+            contract_digest: Some(binding.digest().into()),
+        }
+    }
+
+    fn assert_snapshot(
+        snapshot: &arcana_core::contract_authority::VerifiedAuthoritySnapshot,
+        task: &str,
+        project: &str,
+        subject: &str,
+        digest: &str,
+        generation: u64,
+    ) {
+        assert_eq!(snapshot.task_id(), task);
+        assert_eq!(snapshot.project_id(), project);
+        assert_eq!(snapshot.subject_id(), subject);
+        assert_eq!(snapshot.contract_digest(), digest);
+        assert_eq!(snapshot.issuer(), "fixture-issuer");
+        assert_eq!(snapshot.audience(), "fixture-task-run");
+        assert_eq!(snapshot.verifier_pin(), "fixture-verifier-v1");
+        assert_eq!(snapshot.issuer_principal(), "fixture-principal");
+        assert_eq!(snapshot.issuer_incarnation(), "fixture-incarnation");
+        assert_eq!(snapshot.issued_generation(), generation);
+        assert_eq!(snapshot.current_generation(), generation);
+        assert_eq!(
+            snapshot.proposer_lineage(),
+            &[format!("{task}-proposer"), format!("{task}-proposer-inc")],
+        );
+        assert_eq!(
+            snapshot.executor_lineage(),
+            &[subject.to_owned(), format!("{task}-executor-inc")],
+        );
+    }
+
+    #[tokio::test]
+    async fn two_independent_admissions_reach_the_actual_session_executor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        for (label, task, project, subject, generation) in [
+            (
+                "a",
+                "fixture-task-a",
+                "fixture-project-a",
+                "fixture-subject-a",
+                5,
+            ),
+            (
+                "b",
+                "fixture-task-b",
+                "fixture-project-b",
+                "fixture-subject-b",
+                9,
+            ),
+        ] {
+            let binding = binding(label);
+            let digest = binding.digest().to_owned();
+            let scope = WorkItemScope {
+                task_id: task.into(),
+                project_id: Some(project.into()),
+                subject_id: Some(subject.into()),
+            };
+            let provider = FixtureProvider {
+                task: task.into(),
+                project: project.into(),
+                subject: subject.into(),
+                digest: binding.digest().into(),
+                generation,
+                signature_verified: true,
+            };
+            let factory_calls = Arc::new(AtomicUsize::new(0));
+            let model_calls = Arc::new(AtomicUsize::new(0));
+            let factory_count = Arc::clone(&factory_calls);
+            let model_count = Arc::clone(&model_calls);
+            let expected_task = task.to_owned();
+            let expected_project = project.to_owned();
+            let expected_subject = subject.to_owned();
+            let expected_digest = digest.clone();
+            let observed_count = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&observed_count);
+            let retained = Arc::clone(&observed);
+            let deps = crate::run::ExecuteTestDependencies::new(
+                Box::new(move |_| {
+                    factory_count.fetch_add(1, Ordering::SeqCst);
+                    Ok(Box::new(RefusingConnector(model_count)) as Box<dyn ModelConnector>)
+                }),
+                Box::new(move |workspace| {
+                    let snapshot = workspace
+                        .session
+                        .admitted_authority_for_test()
+                        .expect("actual executor must retain admission");
+                    assert_snapshot(
+                        snapshot,
+                        &expected_task,
+                        &expected_project,
+                        &expected_subject,
+                        &expected_digest,
+                        generation,
+                    );
+                    retained.lock().unwrap().push(snapshot.clone());
+                    seen.fetch_add(1, Ordering::SeqCst);
+                }),
+                tmp.path().join(format!("audit-{label}")),
+            );
+            let item = work_item(task, project, &binding);
+            let request = WorkItemRequest {
+                id: task.into(),
+                contract_file: None,
+                ground_truth: vec![],
+                run: request(tmp.path()),
+            };
+            let fixture_run_code =
+                admit_then(binding, &scope, &provider, Some(&trust()), |admitted| {
+                    execute_admitted_with_runner(
+                        request,
+                        item,
+                        Box::new(FixtureSource),
+                        admitted,
+                        move |run, admitted| {
+                            Box::pin(async move {
+                                let summary =
+                                    crate::run::execute_admitted_for_test(run, admitted, deps)
+                                        .await
+                                        .expect(
+                                            "valid admission and Session assembly must succeed",
+                                        );
+                                assert_eq!(
+                                    summary.out.reason,
+                                    arcana_core::agent_loop::TerminalReason::ConnectorFatal,
+                                );
+                                assert!(summary
+                                    .out
+                                    .terminal_detail
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .contains("fixture intentionally refuses model dispatch"));
+                                assert_eq!(summary.out.tool_calls, 0);
+                                Ok(summary)
+                            })
+                        },
+                    )
+                })
+                .await
+                .expect("each fixture must be independently admitted");
+            assert_eq!(fixture_run_code, 1, "expected downstream connector failure");
+            assert_eq!(factory_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(observed_count.load(Ordering::SeqCst), 1);
+            assert_eq!(model_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                observed.lock().unwrap().len(),
+                if label == "a" { 1 } else { 2 },
+            );
+        }
+        let observed = observed.lock().unwrap();
+        assert_ne!(
+            observed[0], observed[1],
+            "A and B must be distinct retained snapshots",
+        );
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum RefusalCase {
+        MissingProvider,
+        WrongProvider,
+        MissingTrust,
+        WrongTrust,
+        MissingSubject,
+        WrongSubject,
+        MissingBinding,
+        WrongBinding,
+    }
+
+    #[tokio::test]
+    async fn admission_refusals_never_reach_the_downstream_factory() {
+        for case in [
+            RefusalCase::MissingProvider,
+            RefusalCase::WrongProvider,
+            RefusalCase::MissingTrust,
+            RefusalCase::WrongTrust,
+            RefusalCase::MissingSubject,
+            RefusalCase::WrongSubject,
+            RefusalCase::MissingBinding,
+            RefusalCase::WrongBinding,
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let binding = binding("refusal");
+            let mut scope = WorkItemScope {
+                task_id: "fixture-task".into(),
+                project_id: Some("fixture-project".into()),
+                subject_id: Some("fixture-subject".into()),
+            };
+            let provider = FixtureProvider {
+                task: "fixture-task".into(),
+                project: "fixture-project".into(),
+                subject: "fixture-subject".into(),
+                digest: binding.digest().into(),
+                generation: 5,
+                signature_verified: !matches!(case, RefusalCase::WrongProvider),
+            };
+            let provider: &dyn ContractAuthorityProvider =
+                if matches!(case, RefusalCase::MissingProvider) {
+                    &UnavailableContractAuthority
+                } else {
+                    &provider
+                };
+            let mut trusted = trust();
+            if matches!(case, RefusalCase::WrongTrust) {
+                trusted.verifier_pin = "wrong-verifier".into();
+            }
+            let trusted = if matches!(case, RefusalCase::MissingTrust) {
+                None
+            } else {
+                Some(&trusted)
+            };
+            match case {
+                RefusalCase::MissingSubject => scope.subject_id = None,
+                RefusalCase::WrongSubject => scope.subject_id = Some("wrong-subject".into()),
+                _ => {}
+            }
+            let factory_calls = Arc::new(AtomicUsize::new(0));
+            let observer_calls = Arc::new(AtomicUsize::new(0));
+            let model_calls = Arc::new(AtomicUsize::new(0));
+            let runner_calls = Arc::new(AtomicUsize::new(0));
+            let factory_count = Arc::clone(&factory_calls);
+            let observer_count = Arc::clone(&observer_calls);
+            let model_count = Arc::clone(&model_calls);
+            let runner_count = Arc::clone(&runner_calls);
+            let deps = crate::run::ExecuteTestDependencies::new(
+                Box::new(move |_| {
+                    factory_count.fetch_add(1, Ordering::SeqCst);
+                    Ok(Box::new(RefusingConnector(model_count)) as Box<dyn ModelConnector>)
+                }),
+                Box::new(move |_| {
+                    observer_count.fetch_add(1, Ordering::SeqCst);
+                }),
+                tmp.path().join("audit"),
+            );
+            let item = work_item("fixture-task", "fixture-project", &binding);
+            let request = WorkItemRequest {
+                id: "fixture-task".into(),
+                contract_file: None,
+                ground_truth: vec![],
+                run: request(tmp.path()),
+            };
+            let result = admit_then(binding, &scope, provider, trusted, |admitted| {
+                execute_admitted_with_runner(
+                    request,
+                    item,
+                    Box::new(FixtureSource),
+                    admitted,
+                    move |run, admitted| {
+                        Box::pin(async move {
+                            runner_count.fetch_add(1, Ordering::SeqCst);
+                            // The real work-item continuation sets its verified binding.
+                            // Corrupt only the request passed on to the same shared body.
+                            let mut run = run.clone();
+                            let expected_error = match case {
+                                RefusalCase::MissingBinding => {
+                                    run.contract = None;
+                                    "admitted run has no contract binding"
+                                }
+                                RefusalCase::WrongBinding => {
+                                    run.contract = Some(self::binding("different"));
+                                    "admitted authority does not match the run contract"
+                                }
+                                _ => panic!("authority refusal must not enter the runner"),
+                            };
+                            let result =
+                                crate::run::execute_admitted_for_test(&run, admitted, deps).await;
+                            assert_eq!(result.as_ref().unwrap_err(), expected_error);
+                            result
+                        })
+                    },
+                )
+            })
+            .await;
+            let expected = match case {
+                RefusalCase::MissingProvider
+                | RefusalCase::MissingTrust
+                | RefusalCase::MissingSubject => Err(AuthorityRefusal::Unavailable),
+                RefusalCase::WrongProvider | RefusalCase::WrongTrust => {
+                    Err(AuthorityRefusal::IssuerUnverified)
+                }
+                RefusalCase::WrongSubject => Err(AuthorityRefusal::SubjectMismatch),
+                RefusalCase::MissingBinding | RefusalCase::WrongBinding => Ok(1),
+            };
+            assert_eq!(result, expected, "{case:?}");
+            let expected_runner_calls = usize::from(matches!(
+                case,
+                RefusalCase::MissingBinding | RefusalCase::WrongBinding
+            ));
+            assert_eq!(runner_calls.load(Ordering::SeqCst), expected_runner_calls);
+            assert_eq!(factory_calls.load(Ordering::SeqCst), 0, "{case:?}");
+            assert_eq!(observer_calls.load(Ordering::SeqCst), 0, "{case:?}");
+            assert_eq!(model_calls.load(Ordering::SeqCst), 0, "{case:?}");
+        }
+    }
 }

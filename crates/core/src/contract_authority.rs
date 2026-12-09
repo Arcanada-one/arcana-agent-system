@@ -114,16 +114,98 @@ impl ContractAuthorityProvider for UnavailableContractAuthority {
     }
 }
 
+/// Immutable facts returned by the verifier and qualified against the binding,
+/// scope, trust and current generation. This is point-in-time evidence, not a
+/// live lease. Its private fields and absent Deserialize implementation keep
+/// document or wire data from manufacturing the snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedAuthoritySnapshot {
+    contract_digest: String,
+    task_id: String,
+    project_id: String,
+    subject_id: String,
+    issuer: String,
+    audience: String,
+    verifier_pin: String,
+    issuer_principal: String,
+    issuer_incarnation: String,
+    proposer_lineage: Vec<String>,
+    executor_lineage: Vec<String>,
+    issued_generation: u64,
+    current_generation: u64,
+}
+
+impl VerifiedAuthoritySnapshot {
+    #[must_use]
+    pub fn contract_digest(&self) -> &str {
+        &self.contract_digest
+    }
+    #[must_use]
+    pub fn task_id(&self) -> &str {
+        &self.task_id
+    }
+    #[must_use]
+    pub fn project_id(&self) -> &str {
+        &self.project_id
+    }
+    #[must_use]
+    pub fn subject_id(&self) -> &str {
+        &self.subject_id
+    }
+    #[must_use]
+    pub fn issuer(&self) -> &str {
+        &self.issuer
+    }
+    #[must_use]
+    pub fn audience(&self) -> &str {
+        &self.audience
+    }
+    #[must_use]
+    pub fn verifier_pin(&self) -> &str {
+        &self.verifier_pin
+    }
+    #[must_use]
+    pub fn issuer_principal(&self) -> &str {
+        &self.issuer_principal
+    }
+    #[must_use]
+    pub fn issuer_incarnation(&self) -> &str {
+        &self.issuer_incarnation
+    }
+    #[must_use]
+    pub fn proposer_lineage(&self) -> &[String] {
+        &self.proposer_lineage
+    }
+    #[must_use]
+    pub fn executor_lineage(&self) -> &[String] {
+        &self.executor_lineage
+    }
+    #[must_use]
+    pub fn issued_generation(&self) -> u64 {
+        self.issued_generation
+    }
+    #[must_use]
+    pub fn current_generation(&self) -> u64 {
+        self.current_generation
+    }
+}
+
 /// Only admission constructs this token. A digest-only binding cannot call
 /// the work-item continuation. This is not a transferable/live effect lease.
 pub struct AdmittedContract {
     binding: ContractBinding,
+    authority: VerifiedAuthoritySnapshot,
 }
 
 impl AdmittedContract {
     #[must_use]
     pub fn binding(&self) -> &ContractBinding {
         &self.binding
+    }
+
+    #[must_use]
+    pub fn authority(&self) -> &VerifiedAuthoritySnapshot {
+        &self.authority
     }
 }
 
@@ -216,5 +298,23 @@ where
 {
     let proof = provider.authenticate(&binding, scope).await?;
     qualify(&binding, scope, trust, &proof)?;
-    Ok(continue_run(AdmittedContract { binding }).await)
+    let Some(current_generation) = proof.current_generation else {
+        return Err(AuthorityRefusal::Unavailable);
+    };
+    let authority = VerifiedAuthoritySnapshot {
+        contract_digest: proof.contract_digest,
+        task_id: proof.task_id,
+        project_id: proof.project_id,
+        subject_id: proof.subject_id,
+        issuer: proof.issuer,
+        audience: proof.audience,
+        verifier_pin: proof.verifier_pin,
+        issuer_principal: proof.issuer_principal,
+        issuer_incarnation: proof.issuer_incarnation,
+        proposer_lineage: proof.proposer_lineage,
+        executor_lineage: proof.executor_lineage,
+        issued_generation: proof.issued_generation,
+        current_generation,
+    };
+    Ok(continue_run(AdmittedContract { binding, authority }).await)
 }

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::contract_authority::VerifiedAuthoritySnapshot;
 use crate::hooks::audit::{AuditHookError, AuditLog};
 use crate::hooks::{HookChain, HookContext, PostToolOutcome, PreToolGate};
 use crate::permission::{EvaluatedCapability, PermissionCascade};
@@ -67,6 +68,7 @@ pub struct CapabilityExecutor {
     cascade: PermissionCascade,
     hooks: HookChain,
     audit: AuditLog,
+    admitted_authority: Option<VerifiedAuthoritySnapshot>,
     next_invocation_id: AtomicU64,
     audit_latched: AtomicBool,
 }
@@ -84,9 +86,38 @@ impl CapabilityExecutor {
             cascade,
             hooks,
             audit,
+            admitted_authority: None,
             next_invocation_id: AtomicU64::new(1),
             audit_latched: AtomicBool::new(false),
         }
+    }
+
+    /// Construct the same capability executor while retaining already
+    /// qualified task authority supplied by trusted composition.
+    #[must_use]
+    pub fn new_with_admission(
+        registry: ToolDispatcher,
+        cascade: PermissionCascade,
+        hooks: HookChain,
+        audit: AuditLog,
+        admitted_authority: VerifiedAuthoritySnapshot,
+    ) -> Self {
+        Self {
+            registry,
+            cascade,
+            hooks,
+            audit,
+            admitted_authority: Some(admitted_authority),
+            next_invocation_id: AtomicU64::new(1),
+            audit_latched: AtomicBool::new(false),
+        }
+    }
+
+    /// Read the immutable authority snapshot retained by this executor, if
+    /// its trusted composition admitted one. Ordinary executors return None.
+    #[must_use]
+    pub fn admitted_authority(&self) -> Option<&VerifiedAuthoritySnapshot> {
+        self.admitted_authority.as_ref()
     }
 
     /// Append an agent-run lifecycle record to the executor's audit sink.

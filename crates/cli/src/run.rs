@@ -38,6 +38,7 @@ use std::time::Duration;
 use arcana_core::agent_loop::{DriverConfig, RunOutput, TerminalReason};
 use arcana_core::connector::ModelConnector;
 use arcana_core::contract::ContractBinding;
+use arcana_core::contract_authority::{AdmittedContract, VerifiedAuthoritySnapshot};
 use arcana_core::cost::CostTracker;
 use arcana_core::dispatch::ModelPolicy;
 use arcana_core::execution::CapabilityExecutor;
@@ -305,6 +306,95 @@ async fn run_async(request: &RunRequest) -> i32 {
 /// An operator-facing message for every way the run could not START. A run
 /// that started and failed returns `Ok` with the terminal reason inside.
 pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
+    execute_with_dependencies(
+        request,
+        None,
+        production_connector_factory(),
+        Box::new(|_| {}),
+        audit_dir(),
+    )
+    .await
+}
+
+pub(crate) async fn execute_admitted(
+    request: &RunRequest,
+    admitted: &AdmittedContract,
+) -> Result<RunSummary, String> {
+    execute_with_dependencies(
+        request,
+        Some(admitted.authority().clone()),
+        production_connector_factory(),
+        Box::new(|_| {}),
+        audit_dir(),
+    )
+    .await
+}
+
+pub(crate) type ConnectorFactory =
+    Box<dyn FnOnce(Option<Duration>) -> Result<Box<dyn ModelConnector>, String> + Send>;
+pub(crate) type SessionObserver = Box<dyn FnOnce(&WorkspaceSession) + Send>;
+
+fn production_connector_factory() -> ConnectorFactory {
+    Box::new(|timeout| {
+        arcana_connectors::ModelConnectorClient::try_from_env_with_timeout(timeout)
+            .map(|client| {
+                println!(
+                    "model budget: {}s per attempt, waiting up to {}s for a reply, {}s to connect",
+                    client.request_timeout().as_secs(),
+                    client.http_wait().as_secs(),
+                    client.connect_timeout().as_secs(),
+                );
+                Box::new(client) as Box<dyn ModelConnector>
+            })
+            .map_err(|err| format!("the Model Connector is unavailable: {err}"))
+    })
+}
+
+#[cfg(test)]
+pub(crate) struct ExecuteTestDependencies {
+    connector_factory: ConnectorFactory,
+    session_observer: SessionObserver,
+    audit_dir: PathBuf,
+}
+
+#[cfg(test)]
+impl ExecuteTestDependencies {
+    pub(crate) fn new(
+        connector_factory: ConnectorFactory,
+        session_observer: SessionObserver,
+        audit_dir: PathBuf,
+    ) -> Self {
+        Self {
+            connector_factory,
+            session_observer,
+            audit_dir,
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn execute_admitted_for_test(
+    request: &RunRequest,
+    admitted: &AdmittedContract,
+    dependencies: ExecuteTestDependencies,
+) -> Result<RunSummary, String> {
+    execute_with_dependencies(
+        request,
+        Some(admitted.authority().clone()),
+        dependencies.connector_factory,
+        dependencies.session_observer,
+        dependencies.audit_dir,
+    )
+    .await
+}
+
+async fn execute_with_dependencies(
+    request: &RunRequest,
+    admitted_authority: Option<VerifiedAuthoritySnapshot>,
+    connector_factory: ConnectorFactory,
+    session_observer: SessionObserver,
+    run_audit_dir: PathBuf,
+) -> Result<RunSummary, String> {
     let root = match request.cwd.canonicalize() {
         Ok(root) if root.is_dir() => root,
         Ok(root) => {
@@ -326,6 +416,14 @@ pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
         .unwrap_or(DEFAULT_CONTEXT_BUDGET_UTF16_UNITS);
     check_tool_result_budget(request.tool_result_budget, context)?;
     check_transcript_path(request.save_transcript.as_deref())?;
+    if let Some(authority) = admitted_authority.as_ref() {
+        let Some(binding) = request.contract.as_ref() else {
+            return Err("admitted run has no contract binding".to_owned());
+        };
+        if binding.digest() != authority.contract_digest() {
+            return Err("admitted authority does not match the run contract".to_owned());
+        }
+    }
 
     // Said before anything is bought, and before the Model Connector client
     // exists: which model a run uses is the operator's decision, so a run that
@@ -344,35 +442,20 @@ pub async fn execute(request: &RunRequest) -> Result<RunSummary, String> {
     // `try_from_env` is the production constructor: it pins the Model
     // Connector origin and refuses an override. A headless run that cannot go
     // live must say so and stop — never quietly become an offline replay.
-    let connector: Box<dyn ModelConnector> =
-        match arcana_connectors::ModelConnectorClient::try_from_env_with_timeout(
-            request.request_timeout,
-        ) {
-            Ok(client) => {
-                println!(
-                    "model budget: {}s per attempt, waiting up to {}s for a reply, \
-{}s to connect",
-                    client.request_timeout().as_secs(),
-                    client.http_wait().as_secs(),
-                    client.connect_timeout().as_secs(),
-                );
-                Box::new(client)
-            }
-            Err(err) => {
-                return Err(format!("the Model Connector is unavailable: {err}"));
-            }
-        };
+    let connector = connector_factory(request.request_timeout)?;
 
-    let workspace = match assemble(
+    let workspace = match assemble_with_authority(
         &root,
         &policy,
         connector,
-        audit_dir(),
+        run_audit_dir,
         request.contract.clone(),
+        admitted_authority,
     ) {
         Ok(workspace) => workspace,
         Err(err) => return Err(err),
     };
+    session_observer(&workspace);
     let WorkspaceSession {
         session,
         tools,
@@ -585,9 +668,27 @@ pub fn assemble(
     audit_dir: PathBuf,
     contract: Option<ContractBinding>,
 ) -> Result<WorkspaceSession, String> {
+    assemble_with_authority(root, policy, connector, audit_dir, contract, None)
+}
+
+fn assemble_with_authority(
+    root: &Path,
+    policy: &Arc<WorkspacePolicy>,
+    connector: Box<dyn ModelConnector>,
+    audit_dir: PathBuf,
+    contract: Option<ContractBinding>,
+    admitted_authority: Option<VerifiedAuthoritySnapshot>,
+) -> Result<WorkspaceSession, String> {
     let sandbox_home = sandbox_home(&audit_dir)?;
     let tools = workspace_tools(root, &sandbox_home);
-    let executor = assemble_executor(&tools, policy, root, &audit_dir, contract)?;
+    let executor = assemble_executor(
+        &tools,
+        policy,
+        root,
+        &audit_dir,
+        contract,
+        admitted_authority,
+    )?;
     Ok(WorkspaceSession {
         session: Session::from_parts(connector, executor, Arc::new(CostTracker::new()), audit_dir),
         tools,
@@ -647,6 +748,7 @@ fn assemble_executor(
     root: &Path,
     audit_dir: &Path,
     contract: Option<ContractBinding>,
+    admitted_authority: Option<VerifiedAuthoritySnapshot>,
 ) -> Result<CapabilityExecutor, String> {
     let dispatch = build_dispatcher(tools)?;
     // The schema layer needs its own dispatcher because the executor takes
@@ -700,12 +802,17 @@ fn assemble_executor(
     layers.push(Arc::new(AutoFromEnv::from_env()));
 
     let audit = AuditLog::new(audit_dir).map_err(|err| format!("audit log setup failed: {err}"))?;
-    Ok(CapabilityExecutor::new(
-        dispatch,
-        PermissionCascade::new(layers),
-        HookChain::new(),
-        audit,
-    ))
+    let cascade = PermissionCascade::new(layers);
+    Ok(match admitted_authority {
+        Some(snapshot) => CapabilityExecutor::new_with_admission(
+            dispatch,
+            cascade,
+            HookChain::new(),
+            audit,
+            snapshot,
+        ),
+        None => CapabilityExecutor::new(dispatch, cascade, HookChain::new(), audit),
+    })
 }
 
 fn auto_directive() -> InteractiveDirective {

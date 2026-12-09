@@ -340,6 +340,16 @@ pub struct Session {
 }
 
 impl Session {
+    /// Test-only view of the authority actually retained by this Session's
+    /// executor after ownership transfer. It delegates to the stored executor
+    /// and never caches constructor input.
+    #[cfg(test)]
+    pub(crate) fn admitted_authority_for_test(
+        &self,
+    ) -> Option<&arcana_core::contract_authority::VerifiedAuthoritySnapshot> {
+        self.executor.admitted_authority()
+    }
+
     /// Assemble the capability core against an audit sink at `audit_dir`.
     ///
     /// Returns `None` when a component fails to initialise; the specific cause
