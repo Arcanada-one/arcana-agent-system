@@ -40,11 +40,15 @@ Both environment variables are required and checked before the first model call.
 ## Steps
 
 1. **Choose a working directory.**  Every tool the agent runs is rooted
-   inside this directory; paths outside are refused.  A disposable checkout or
-   a `git worktree` is the intended target.
+   inside this directory; paths outside are refused.  For Arcanada project
+   implementation use the existing authorized canonical main directory; do not
+   create a checkout, worktree or source copy. An approved non-repository
+   fixture input directory may be used only for its bounded task under the
+   existing scope. The separately controlled external evidence directory is an
+   output, not an implementation checkout.
 
    ```bash
-   export CWD=/path/to/a/clean/checkout
+   export CWD=/path/to/canonical/main
    ```
 
 2. **Run the work item.**
@@ -65,7 +69,7 @@ Both environment variables are required and checked before the first model call.
    done-marker as its last line of stdout:
 
    ```
-   ARCANA_RUN_DONE {"completed":true,"reason":"Completed","turns":3,"tool_calls":2,"cost_usd_micros":59,"workspace":"/path/to/worktree","error":null}
+   ARCANA_RUN_DONE {"completed":true,"reason":"Completed","turns":3,"tool_calls":2,"cost_usd_micros":59,"workspace":"/path/to/canonical/main","error":null}
    ```
 
    A runner can always find this line and never has to infer whether the run
