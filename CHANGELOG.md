@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Opt-in work-item captures use a private audit journal initialized before
+  execution and seal its exact bytes as `audit.jsonl` after the writer closes.
+  The unchanged v1 trace is derived from that bounded snapshot; local capture
+  index version 2 records its digest, size and measured origin. Required audit
+  retention or linkage failure prevents complete capture. Ordinary execution
+  keeps its shared audit route; authority and task acceptance are unchanged.
+- Read-only runs receive assessment instructions in both the work-item brief
+  and driver prompt. Artifact-producing runs retain their file-delivery
+  instructions; tool capabilities and effect verdicts keep their existing rules.
 - Dependencies: `rustix` 1.1.4 -> 1.1.6 (RUSTSEC-2026-0486, unsound xattr functions)
   and `quinn-udp` 0.5.14 -> 0.5.16 (RUSTSEC-2026-0538, receive loop could spin after a
   truncated datagram); lockfile only. Internal: the execution-boundary scanner's
@@ -46,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional `run --work-item --evidence-dir DIRECTORY` retains exact final output,
+  unchanged readiness receipts and learning traces in a fresh local capture
+  outside the workspace. A final index records byte counts, SHA-256 digests and
+  the original native outcome. Required capture failures return non-zero;
+  completed read-only runs with missing or blank answers receive a separate
+  delivery refusal. Capture does not grant authority or accept the task.
 - Bounded, noninteractive `status --watch` with separate ready, not-ready and
   indeterminate outcomes for stored task completion, reusing scoped Muneral reads.
 - `arcana status --work-item ID` reads the authorized task status and dependency

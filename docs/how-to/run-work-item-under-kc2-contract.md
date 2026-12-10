@@ -2,9 +2,10 @@
 
 Drive one Muneral work item to completion, bound by the KC2 contract its
 `contractDigest` names. The task text comes from the work item and the
-contract, not from `--prompt`. The run writes a readiness receipt to
-`receipts/ReadinessReceipt-<id>.json` and never changes the work item's own
-status.
+contract, not from `--prompt`. By default the run writes a readiness receipt to
+`receipts/ReadinessReceipt-<id>.json`. An explicitly selected external evidence
+directory retains a separate capture for each run. Neither path changes the
+work item's own status.
 
 ## Current authority limitation
 
@@ -68,8 +69,95 @@ Both environment variables are required and checked before the first model call.
    ```
 
    A runner can always find this line and never has to infer whether the run
-   finished.  On success the receipt file is created at
+   finished. Without an explicit evidence directory, the receipt is created at
    `receipts/ReadinessReceipt-<work-item-id>.json` inside the working directory.
+
+## Retain a read-only assessment
+
+For an assessment returned as text, select `--read-only`. Both the work-item
+brief and the driver prompt then request the assessment without requiring a
+file write. The caller still needs a verified tool policy appropriate to the
+task: this option permits an unchanged tree, but does not disable mutating
+tools or certify that sources stayed unchanged.
+
+To preserve the exact answer and its evidence, select an **existing** directory
+outside the workspace:
+
+```bash
+arcana run --cwd "$CWD" --work-item "<work-item-id>" --read-only \
+  --evidence-dir /path/to/existing/evidence
+```
+
+The authority limitation above still applies. Only an admitted continuation
+prepares the capture directory, before constructing the model client. This
+option supplies no authority, contract profile or additional tool capability.
+The evidence parent is resolved before any directory is created; a parent
+inside the workspace, including a symlink alias into it, is refused. Keep that
+external parent under the operator's control throughout the run.
+
+Each admitted invocation that selects this option reserves a fresh generated
+capture directory and uses fixed filenames within it:
+
+| File | Retained content |
+| --- | --- |
+| `final-output.txt` | Exact UTF-8 final-answer bytes, with no added newline or trimming; absent when the runtime returned no final text |
+| `readiness-receipt.json` | Unchanged `ReadinessReceipt/v1`, describing the original workspace and native outcome |
+| `learning-trace.json` | Unchanged `LearningTraceCandidate/v1`, referring to the retained receipt by its actual path and digest |
+| `audit.jsonl` | Exact bounded audit bytes from this capture's private execution journal; the trace is derived from this same snapshot |
+| `capture-index.json` | Local format version 2, capture identifier, task and contract references, original workspace commit (`worktree_sha`) when available, exact artifact sizes and SHA-256 digests, measured audit origin, native outcome and any delivery refusal |
+
+The index is published last, through an exclusive link to its fully written
+bytes. Artifact files and directory entries are synced before a successful
+return. A second capture cannot overwrite the first; the default, unselected
+receipt path retains its existing per-task overwrite behavior. The local
+`capture_id` distinguishes captures even when two traces share the same
+`task_id@recorded_at` value. It is not an authenticated task-attempt identifier.
+
+Before execution, the selected capture initializes `audit.log` in its private
+audit directory through the existing mandatory writer and measures its empty
+origin.
+That run does not append to the ordinary shared audit log. After the executor
+closes its writer, capture retains an exclusive `audit.jsonl` snapshot, limited
+to 16 MiB. The trace names that retained snapshot with measured offset zero;
+it is derived from those exact bytes. Unsupported or incomplete JSON records,
+missing/unreadable files and an excessive audit size prevent complete capture.
+
+The index's audit descriptor records `origin: "capture_owned_directory"`,
+`from_byte: 0`, byte length and SHA-256. Its local format version is now 2;
+readers of the earlier version must explicitly support this profile. Receipt
+and trace v1 schemas are unchanged. Local isolation and byte links do not
+authenticate an issuer or establish the truth of the recorded events. Capture
+completion covers the listed artifacts, not every external record referenced
+by them. Sandbox-home and runner scratch retention keep their existing scope.
+
+`capture_complete: true` means the selected evidence was retained. The index
+separately records the native outcome and `task_acceptance: "not_assessed"`.
+The answer's state distinguishes absence, an empty string, whitespace-only
+text and nonblank text. If a native-completed read-only run has no final text,
+the command returns non-zero with `FINAL_OUTPUT_MISSING`; an empty or
+whitespace-only answer produces `FINAL_OUTPUT_BLANK`. The capture preserves
+those observations and the original native outcome. Nonblank text alone does
+not establish that an assessment is correct.
+
+Every selected artifact write is required. A persistence or linkage failure
+returns `EVIDENCE_CAPTURE_FAILED`, retains partial evidence for inspection and
+does not print a successful completion marker. Check the published index and
+its referenced bytes together; an incomplete directory is not a completed
+capture. A write failure before publication leaves no new index. An error
+after publication can leave a fully written index if the final directory sync
+and its best-effort cleanup both fail, while the command still returns failure.
+Index presence alone therefore does not imply a successful command. These
+filesystem operations assume a stable operator-controlled parent. They do not
+provide a hostile-directory-swap boundary or a multi-file crash transaction.
+
+The private audit is written during execution, outside the workspace. Final
+answer, receipt, trace and sealed audit snapshot are retained after the run's
+effect snapshot. The receipt describes that earlier measurement, whose
+exclusions remain unchanged.
+Assess protected inputs independently after the complete execution and
+retention sequence. Runner scratch files and an independently selected
+`--save-transcript` destination keep their existing behavior; the transcript
+records dispatch requests and is not the exact final-answer artifact above.
 
 ## What happens on refusal
 
