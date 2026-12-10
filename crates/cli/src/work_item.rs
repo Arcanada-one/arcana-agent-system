@@ -690,123 +690,134 @@ mod first_a_tests {
         );
     }
 
+    struct AdmissionCase<'a> {
+        label: &'a str,
+        task: &'a str,
+        project: &'a str,
+        subject: &'a str,
+        generation: u64,
+    }
+
+    async fn run_independent_admission(
+        tmp_path: &std::path::Path,
+        case: AdmissionCase<'_>,
+        observed: &Arc<Mutex<Vec<arcana_core::contract_authority::VerifiedAuthoritySnapshot>>>,
+    ) {
+        let binding = binding(case.label);
+        let digest = binding.digest().to_owned();
+        let scope = WorkItemScope {
+            task_id: case.task.into(),
+            project_id: Some(case.project.into()),
+            subject_id: Some(case.subject.into()),
+        };
+        let provider = FixtureProvider {
+            task: case.task.into(),
+            project: case.project.into(),
+            subject: case.subject.into(),
+            digest: binding.digest().into(),
+            generation: case.generation,
+            signature_verified: true,
+        };
+        let factory_calls = Arc::new(AtomicUsize::new(0));
+        let model_calls = Arc::new(AtomicUsize::new(0));
+        let observed_count = Arc::new(AtomicUsize::new(0));
+        let factory_count = Arc::clone(&factory_calls);
+        let model_count = Arc::clone(&model_calls);
+        let seen = Arc::clone(&observed_count);
+        let retained = Arc::clone(observed);
+        let (expected_task, expected_project, expected_subject) = (
+            case.task.to_owned(),
+            case.project.to_owned(),
+            case.subject.to_owned(),
+        );
+        let deps = crate::run::ExecuteTestDependencies::new(
+            Box::new(move |_| {
+                factory_count.fetch_add(1, Ordering::SeqCst);
+                Ok(Box::new(RefusingConnector(model_count)) as Box<dyn ModelConnector>)
+            }),
+            Box::new(move |workspace| {
+                let snapshot = workspace
+                    .session
+                    .admitted_authority_for_test()
+                    .expect("actual executor must retain admission");
+                assert_snapshot(
+                    snapshot,
+                    &expected_task,
+                    &expected_project,
+                    &expected_subject,
+                    &digest,
+                    case.generation,
+                );
+                retained.lock().unwrap().push(snapshot.clone());
+                seen.fetch_add(1, Ordering::SeqCst);
+            }),
+            tmp_path.join(format!("audit-{}", case.label)),
+        );
+        let item = work_item(case.task, case.project, &binding);
+        let request = WorkItemRequest {
+            id: case.task.into(),
+            contract_file: None,
+            ground_truth: vec![],
+            run: request(tmp_path),
+        };
+        let fixture_run_code = admit_then(binding, &scope, &provider, Some(&trust()), |admitted| {
+            execute_admitted_with_runner(
+                request,
+                item,
+                Box::new(FixtureSource),
+                admitted,
+                move |run, admitted| {
+                    Box::pin(async move {
+                        let summary = crate::run::execute_admitted_for_test(run, admitted, deps)
+                            .await
+                            .expect("valid admission and Session assembly must succeed");
+                        assert_eq!(
+                            summary.out.reason,
+                            arcana_core::agent_loop::TerminalReason::ConnectorFatal,
+                        );
+                        assert!(summary
+                            .out
+                            .terminal_detail
+                            .as_deref()
+                            .unwrap_or("")
+                            .contains("fixture intentionally refuses model dispatch"));
+                        assert_eq!(summary.out.tool_calls, 0);
+                        Ok(summary)
+                    })
+                },
+            )
+        })
+        .await
+        .expect("each fixture must be independently admitted");
+        assert_eq!(fixture_run_code, 1, "expected downstream connector failure");
+        assert_eq!(factory_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(observed_count.load(Ordering::SeqCst), 1);
+        assert_eq!(model_calls.load(Ordering::SeqCst), 1);
+    }
+
     #[tokio::test]
     async fn two_independent_admissions_reach_the_actual_session_executor() {
         let tmp = tempfile::tempdir().unwrap();
         let observed = Arc::new(Mutex::new(Vec::new()));
-        for (label, task, project, subject, generation) in [
-            (
-                "a",
-                "fixture-task-a",
-                "fixture-project-a",
-                "fixture-subject-a",
-                5,
-            ),
-            (
-                "b",
-                "fixture-task-b",
-                "fixture-project-b",
-                "fixture-subject-b",
-                9,
-            ),
+        for case in [
+            AdmissionCase {
+                label: "a",
+                task: "fixture-task-a",
+                project: "fixture-project-a",
+                subject: "fixture-subject-a",
+                generation: 5,
+            },
+            AdmissionCase {
+                label: "b",
+                task: "fixture-task-b",
+                project: "fixture-project-b",
+                subject: "fixture-subject-b",
+                generation: 9,
+            },
         ] {
-            let binding = binding(label);
-            let digest = binding.digest().to_owned();
-            let scope = WorkItemScope {
-                task_id: task.into(),
-                project_id: Some(project.into()),
-                subject_id: Some(subject.into()),
-            };
-            let provider = FixtureProvider {
-                task: task.into(),
-                project: project.into(),
-                subject: subject.into(),
-                digest: binding.digest().into(),
-                generation,
-                signature_verified: true,
-            };
-            let factory_calls = Arc::new(AtomicUsize::new(0));
-            let model_calls = Arc::new(AtomicUsize::new(0));
-            let factory_count = Arc::clone(&factory_calls);
-            let model_count = Arc::clone(&model_calls);
-            let expected_task = task.to_owned();
-            let expected_project = project.to_owned();
-            let expected_subject = subject.to_owned();
-            let expected_digest = digest.clone();
-            let observed_count = Arc::new(AtomicUsize::new(0));
-            let seen = Arc::clone(&observed_count);
-            let retained = Arc::clone(&observed);
-            let deps = crate::run::ExecuteTestDependencies::new(
-                Box::new(move |_| {
-                    factory_count.fetch_add(1, Ordering::SeqCst);
-                    Ok(Box::new(RefusingConnector(model_count)) as Box<dyn ModelConnector>)
-                }),
-                Box::new(move |workspace| {
-                    let snapshot = workspace
-                        .session
-                        .admitted_authority_for_test()
-                        .expect("actual executor must retain admission");
-                    assert_snapshot(
-                        snapshot,
-                        &expected_task,
-                        &expected_project,
-                        &expected_subject,
-                        &expected_digest,
-                        generation,
-                    );
-                    retained.lock().unwrap().push(snapshot.clone());
-                    seen.fetch_add(1, Ordering::SeqCst);
-                }),
-                tmp.path().join(format!("audit-{label}")),
-            );
-            let item = work_item(task, project, &binding);
-            let request = WorkItemRequest {
-                id: task.into(),
-                contract_file: None,
-                ground_truth: vec![],
-                run: request(tmp.path()),
-            };
-            let fixture_run_code =
-                admit_then(binding, &scope, &provider, Some(&trust()), |admitted| {
-                    execute_admitted_with_runner(
-                        request,
-                        item,
-                        Box::new(FixtureSource),
-                        admitted,
-                        move |run, admitted| {
-                            Box::pin(async move {
-                                let summary =
-                                    crate::run::execute_admitted_for_test(run, admitted, deps)
-                                        .await
-                                        .expect(
-                                            "valid admission and Session assembly must succeed",
-                                        );
-                                assert_eq!(
-                                    summary.out.reason,
-                                    arcana_core::agent_loop::TerminalReason::ConnectorFatal,
-                                );
-                                assert!(summary
-                                    .out
-                                    .terminal_detail
-                                    .as_deref()
-                                    .unwrap_or("")
-                                    .contains("fixture intentionally refuses model dispatch"));
-                                assert_eq!(summary.out.tool_calls, 0);
-                                Ok(summary)
-                            })
-                        },
-                    )
-                })
-                .await
-                .expect("each fixture must be independently admitted");
-            assert_eq!(fixture_run_code, 1, "expected downstream connector failure");
-            assert_eq!(factory_calls.load(Ordering::SeqCst), 1);
-            assert_eq!(observed_count.load(Ordering::SeqCst), 1);
-            assert_eq!(model_calls.load(Ordering::SeqCst), 1);
-            assert_eq!(
-                observed.lock().unwrap().len(),
-                if label == "a" { 1 } else { 2 },
-            );
+            let expected_len = if case.label == "a" { 1 } else { 2 };
+            run_independent_admission(tmp.path(), case, &observed).await;
+            assert_eq!(observed.lock().unwrap().len(), expected_len);
         }
         let observed = observed.lock().unwrap();
         assert_ne!(
@@ -827,6 +838,142 @@ mod first_a_tests {
         WrongBinding,
     }
 
+    struct RefusalCounters {
+        factory: Arc<AtomicUsize>,
+        observer: Arc<AtomicUsize>,
+        model: Arc<AtomicUsize>,
+        runner: Arc<AtomicUsize>,
+    }
+
+    fn refusal_dependencies(
+        audit_dir: std::path::PathBuf,
+    ) -> (crate::run::ExecuteTestDependencies, RefusalCounters) {
+        let counters = RefusalCounters {
+            factory: Arc::new(AtomicUsize::new(0)),
+            observer: Arc::new(AtomicUsize::new(0)),
+            model: Arc::new(AtomicUsize::new(0)),
+            runner: Arc::new(AtomicUsize::new(0)),
+        };
+        let factory_count = Arc::clone(&counters.factory);
+        let observer_count = Arc::clone(&counters.observer);
+        let model_count = Arc::clone(&counters.model);
+        let deps = crate::run::ExecuteTestDependencies::new(
+            Box::new(move |_| {
+                factory_count.fetch_add(1, Ordering::SeqCst);
+                Ok(Box::new(RefusingConnector(model_count)) as Box<dyn ModelConnector>)
+            }),
+            Box::new(move |_| {
+                observer_count.fetch_add(1, Ordering::SeqCst);
+            }),
+            audit_dir,
+        );
+        (deps, counters)
+    }
+
+    fn expected_refusal_outcome(case: RefusalCase) -> Result<i32, AuthorityRefusal> {
+        match case {
+            RefusalCase::MissingProvider
+            | RefusalCase::MissingTrust
+            | RefusalCase::MissingSubject => Err(AuthorityRefusal::Unavailable),
+            RefusalCase::WrongProvider | RefusalCase::WrongTrust => {
+                Err(AuthorityRefusal::IssuerUnverified)
+            }
+            RefusalCase::WrongSubject => Err(AuthorityRefusal::SubjectMismatch),
+            RefusalCase::MissingBinding | RefusalCase::WrongBinding => Ok(1),
+        }
+    }
+
+    async fn assert_refusal_case(case: RefusalCase) {
+        let tmp = tempfile::tempdir().unwrap();
+        let binding = binding("refusal");
+        let mut scope = WorkItemScope {
+            task_id: "fixture-task".into(),
+            project_id: Some("fixture-project".into()),
+            subject_id: Some("fixture-subject".into()),
+        };
+        let provider = FixtureProvider {
+            task: "fixture-task".into(),
+            project: "fixture-project".into(),
+            subject: "fixture-subject".into(),
+            digest: binding.digest().into(),
+            generation: 5,
+            signature_verified: !matches!(case, RefusalCase::WrongProvider),
+        };
+        let provider: &dyn ContractAuthorityProvider =
+            if matches!(case, RefusalCase::MissingProvider) {
+                &UnavailableContractAuthority
+            } else {
+                &provider
+            };
+        let mut trusted = trust();
+        if matches!(case, RefusalCase::WrongTrust) {
+            trusted.verifier_pin = "wrong-verifier".into();
+        }
+        let trusted = if matches!(case, RefusalCase::MissingTrust) {
+            None
+        } else {
+            Some(&trusted)
+        };
+        match case {
+            RefusalCase::MissingSubject => scope.subject_id = None,
+            RefusalCase::WrongSubject => scope.subject_id = Some("wrong-subject".into()),
+            _ => {}
+        }
+        let (deps, counters) = refusal_dependencies(tmp.path().join("audit"));
+        let runner_count = Arc::clone(&counters.runner);
+        let item = work_item("fixture-task", "fixture-project", &binding);
+        let request = WorkItemRequest {
+            id: "fixture-task".into(),
+            contract_file: None,
+            ground_truth: vec![],
+            run: request(tmp.path()),
+        };
+        let result = admit_then(binding, &scope, provider, trusted, |admitted| {
+            execute_admitted_with_runner(
+                request,
+                item,
+                Box::new(FixtureSource),
+                admitted,
+                move |run, admitted| {
+                    Box::pin(async move {
+                        runner_count.fetch_add(1, Ordering::SeqCst);
+                        // The real work-item continuation sets its verified binding.
+                        // Corrupt only the request passed on to the same shared body.
+                        let mut run = run.clone();
+                        let expected_error = match case {
+                            RefusalCase::MissingBinding => {
+                                run.contract = None;
+                                "admitted run has no contract binding"
+                            }
+                            RefusalCase::WrongBinding => {
+                                run.contract = Some(self::binding("different"));
+                                "admitted authority does not match the run contract"
+                            }
+                            _ => panic!("authority refusal must not enter the runner"),
+                        };
+                        let result =
+                            crate::run::execute_admitted_for_test(&run, admitted, deps).await;
+                        assert_eq!(result.as_ref().unwrap_err(), expected_error);
+                        result
+                    })
+                },
+            )
+        })
+        .await;
+        assert_eq!(result, expected_refusal_outcome(case), "{case:?}");
+        let expected_runner_calls = usize::from(matches!(
+            case,
+            RefusalCase::MissingBinding | RefusalCase::WrongBinding
+        ));
+        assert_eq!(
+            counters.runner.load(Ordering::SeqCst),
+            expected_runner_calls
+        );
+        assert_eq!(counters.factory.load(Ordering::SeqCst), 0, "{case:?}");
+        assert_eq!(counters.observer.load(Ordering::SeqCst), 0, "{case:?}");
+        assert_eq!(counters.model.load(Ordering::SeqCst), 0, "{case:?}");
+    }
+
     #[tokio::test]
     async fn admission_refusals_never_reach_the_downstream_factory() {
         for case in [
@@ -839,117 +986,7 @@ mod first_a_tests {
             RefusalCase::MissingBinding,
             RefusalCase::WrongBinding,
         ] {
-            let tmp = tempfile::tempdir().unwrap();
-            let binding = binding("refusal");
-            let mut scope = WorkItemScope {
-                task_id: "fixture-task".into(),
-                project_id: Some("fixture-project".into()),
-                subject_id: Some("fixture-subject".into()),
-            };
-            let provider = FixtureProvider {
-                task: "fixture-task".into(),
-                project: "fixture-project".into(),
-                subject: "fixture-subject".into(),
-                digest: binding.digest().into(),
-                generation: 5,
-                signature_verified: !matches!(case, RefusalCase::WrongProvider),
-            };
-            let provider: &dyn ContractAuthorityProvider =
-                if matches!(case, RefusalCase::MissingProvider) {
-                    &UnavailableContractAuthority
-                } else {
-                    &provider
-                };
-            let mut trusted = trust();
-            if matches!(case, RefusalCase::WrongTrust) {
-                trusted.verifier_pin = "wrong-verifier".into();
-            }
-            let trusted = if matches!(case, RefusalCase::MissingTrust) {
-                None
-            } else {
-                Some(&trusted)
-            };
-            match case {
-                RefusalCase::MissingSubject => scope.subject_id = None,
-                RefusalCase::WrongSubject => scope.subject_id = Some("wrong-subject".into()),
-                _ => {}
-            }
-            let factory_calls = Arc::new(AtomicUsize::new(0));
-            let observer_calls = Arc::new(AtomicUsize::new(0));
-            let model_calls = Arc::new(AtomicUsize::new(0));
-            let runner_calls = Arc::new(AtomicUsize::new(0));
-            let factory_count = Arc::clone(&factory_calls);
-            let observer_count = Arc::clone(&observer_calls);
-            let model_count = Arc::clone(&model_calls);
-            let runner_count = Arc::clone(&runner_calls);
-            let deps = crate::run::ExecuteTestDependencies::new(
-                Box::new(move |_| {
-                    factory_count.fetch_add(1, Ordering::SeqCst);
-                    Ok(Box::new(RefusingConnector(model_count)) as Box<dyn ModelConnector>)
-                }),
-                Box::new(move |_| {
-                    observer_count.fetch_add(1, Ordering::SeqCst);
-                }),
-                tmp.path().join("audit"),
-            );
-            let item = work_item("fixture-task", "fixture-project", &binding);
-            let request = WorkItemRequest {
-                id: "fixture-task".into(),
-                contract_file: None,
-                ground_truth: vec![],
-                run: request(tmp.path()),
-            };
-            let result = admit_then(binding, &scope, provider, trusted, |admitted| {
-                execute_admitted_with_runner(
-                    request,
-                    item,
-                    Box::new(FixtureSource),
-                    admitted,
-                    move |run, admitted| {
-                        Box::pin(async move {
-                            runner_count.fetch_add(1, Ordering::SeqCst);
-                            // The real work-item continuation sets its verified binding.
-                            // Corrupt only the request passed on to the same shared body.
-                            let mut run = run.clone();
-                            let expected_error = match case {
-                                RefusalCase::MissingBinding => {
-                                    run.contract = None;
-                                    "admitted run has no contract binding"
-                                }
-                                RefusalCase::WrongBinding => {
-                                    run.contract = Some(self::binding("different"));
-                                    "admitted authority does not match the run contract"
-                                }
-                                _ => panic!("authority refusal must not enter the runner"),
-                            };
-                            let result =
-                                crate::run::execute_admitted_for_test(&run, admitted, deps).await;
-                            assert_eq!(result.as_ref().unwrap_err(), expected_error);
-                            result
-                        })
-                    },
-                )
-            })
-            .await;
-            let expected = match case {
-                RefusalCase::MissingProvider
-                | RefusalCase::MissingTrust
-                | RefusalCase::MissingSubject => Err(AuthorityRefusal::Unavailable),
-                RefusalCase::WrongProvider | RefusalCase::WrongTrust => {
-                    Err(AuthorityRefusal::IssuerUnverified)
-                }
-                RefusalCase::WrongSubject => Err(AuthorityRefusal::SubjectMismatch),
-                RefusalCase::MissingBinding | RefusalCase::WrongBinding => Ok(1),
-            };
-            assert_eq!(result, expected, "{case:?}");
-            let expected_runner_calls = usize::from(matches!(
-                case,
-                RefusalCase::MissingBinding | RefusalCase::WrongBinding
-            ));
-            assert_eq!(runner_calls.load(Ordering::SeqCst), expected_runner_calls);
-            assert_eq!(factory_calls.load(Ordering::SeqCst), 0, "{case:?}");
-            assert_eq!(observer_calls.load(Ordering::SeqCst), 0, "{case:?}");
-            assert_eq!(model_calls.load(Ordering::SeqCst), 0, "{case:?}");
+            assert_refusal_case(case).await;
         }
     }
 }
