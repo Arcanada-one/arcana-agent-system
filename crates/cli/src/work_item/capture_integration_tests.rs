@@ -10,7 +10,7 @@ use arcana_connectors::contract_source::FileContractSource;
 use arcana_core::connector::{
     ConnectorError, ConnectorResponse, ExecuteRequest, ModelConnector, Usage,
 };
-use arcana_core::contract::{verify, ContractDocument};
+use arcana_core::contract::{verify, ContractBinding, ContractDocument};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -126,6 +126,21 @@ pub(super) fn read_request(
     }
 }
 
+/// The retained receipt names the reader that bound the policy. These
+/// fixtures go through the legacy route, so no profile was recognised, and
+/// the key stays present as null rather than disappearing.
+fn assert_legacy_reader_in_receipt(path: &Path, binding: &ContractBinding) {
+    let on_disk: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let reader = &on_disk["contract"];
+    assert_eq!(reader["reader_route"], json!("legacy"));
+    assert_eq!(reader.get("recognised_profile"), Some(&Value::Null));
+    assert_eq!(
+        reader["reader_capability"],
+        json!(binding.reader_capability())
+    );
+    assert_ne!(binding.reader_capability(), "");
+}
+
 async fn capture_read(
     work: &Path,
     evidence: &Path,
@@ -174,18 +189,7 @@ async fn capture_read(
         &[],
     );
     let retained_receipt = capture.write_receipt(&built).unwrap();
-    // The retained receipt names the reader that bound the policy. These
-    // fixtures go through the legacy route, so no profile was recognised, and
-    // the key stays present as null rather than disappearing.
-    let on_disk: Value = serde_json::from_slice(&fs::read(&retained_receipt).unwrap()).unwrap();
-    let reader = &on_disk["contract"];
-    assert_eq!(reader["reader_route"], json!("legacy"));
-    assert_eq!(reader.get("recognised_profile"), Some(&Value::Null));
-    assert_eq!(
-        reader["reader_capability"],
-        json!(binding.reader_capability())
-    );
-    assert!(!binding.reader_capability().is_empty());
+    assert_legacy_reader_in_receipt(&retained_receipt, &binding);
     let (retained, trace) = crate::work_item::finish_capture(
         &capture,
         &summary,
