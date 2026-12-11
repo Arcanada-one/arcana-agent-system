@@ -174,6 +174,18 @@ async fn capture_read(
         &[],
     );
     let retained_receipt = capture.write_receipt(&built).unwrap();
+    // The retained receipt names the reader that bound the policy. These
+    // fixtures go through the legacy route, so no profile was recognised, and
+    // the key stays present as null rather than disappearing.
+    let on_disk: Value = serde_json::from_slice(&fs::read(&retained_receipt).unwrap()).unwrap();
+    let reader = &on_disk["contract"];
+    assert_eq!(reader["reader_route"], json!("legacy"));
+    assert_eq!(reader.get("recognised_profile"), Some(&Value::Null));
+    assert_eq!(
+        reader["reader_capability"],
+        json!(binding.reader_capability())
+    );
+    assert!(!binding.reader_capability().is_empty());
     let (retained, trace) = crate::work_item::finish_capture(
         &capture,
         &summary,
