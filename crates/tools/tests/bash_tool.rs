@@ -227,5 +227,15 @@ async fn without_a_named_home_the_shell_falls_back_to_the_shared_tmp_path() {
         .execute(json!({ "command": "printf '%s\\n' \"$HOME\"" }))
         .await
         .expect("bash ok");
-    assert_eq!(output.content.trim(), "/tmp/arcana-runtime/bash");
+    assert_eq!(
+        output.content.trim(),
+        format!("/tmp/arcana-runtime-{}/bash", own_uid())
+    );
+}
+
+/// This process's effective uid, read from the owner of a file it just created.
+fn own_uid() -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    let file = tempfile::NamedTempFile::new().expect("temp file");
+    file.as_file().metadata().expect("metadata").uid()
 }

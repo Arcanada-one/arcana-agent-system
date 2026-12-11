@@ -44,6 +44,23 @@ use crate::{
 /// retained for declared helpers that those executables may invoke.
 pub const SAFE_SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
+/// The default sandbox `HOME` for a component that names none:
+/// `/tmp/arcana-runtime-<effective uid>/<component>`.
+///
+/// One parent per account. A single `/tmp/arcana-runtime` shared by every
+/// account was claimed `0700` by whichever user ran first, after which every
+/// other account on the host failed with "inspect sandbox home: Permission
+/// denied" (measured on arcana-devs 2026-12-11: the `ci-runner` account after a
+/// `dev` run). [`prepare_home`] still refuses a parent owned by another
+/// account, so a pre-created path fails closed instead of being used.
+#[must_use]
+pub fn default_runtime_home(component: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!(
+        "/tmp/arcana-runtime-{}/{component}",
+        nix::unistd::geteuid().as_raw()
+    ))
+}
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_GRACE: Duration = Duration::from_secs(2);
 const DEFAULT_OUTPUT_LIMIT: usize = 1024 * 1024;

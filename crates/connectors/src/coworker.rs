@@ -30,7 +30,7 @@
 
 use std::path::{Path, PathBuf};
 
-use arcana_execution_boundary::{CleanEnv, ProcessSpec, SAFE_SYSTEM_PATH};
+use arcana_execution_boundary::{default_runtime_home, CleanEnv, ProcessSpec, SAFE_SYSTEM_PATH};
 use tokio_util::sync::CancellationToken;
 
 /// Env var that overrides the resolved `coworker` binary path. Takes
@@ -276,11 +276,12 @@ impl CoworkerClient {
         } else {
             cwd.join(&self.bin_path)
         };
-        let env = CleanEnv::build(Path::new("/tmp/arcana-runtime/coworker"), SAFE_SYSTEM_PATH)
-            .map_err(|err| CoworkerError::Spawn {
+        let env = CleanEnv::build(&default_runtime_home("coworker"), SAFE_SYSTEM_PATH).map_err(
+            |err| CoworkerError::Spawn {
                 bin: bin_path.display().to_string(),
                 reason: err.to_string(),
-            })?;
+            },
+        )?;
         let output = ProcessSpec::new(&bin_path, env)
             .args(args.iter().cloned())
             .cwd(cwd)

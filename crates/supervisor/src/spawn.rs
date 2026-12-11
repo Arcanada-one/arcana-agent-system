@@ -89,7 +89,7 @@ impl SpawnedChild {
 #[allow(clippy::similar_names)]
 pub fn spawn_process_group(id: u64, spec: &ChildSpec) -> Result<SpawnedChild, SupervisorError> {
     let env = CleanEnv::build(
-        Path::new("/tmp/arcana-runtime/supervisor"),
+        &arcana_execution_boundary::default_runtime_home("supervisor"),
         SAFE_SYSTEM_PATH,
     )
     .map_err(BoundaryError::from)?;

@@ -31,6 +31,14 @@ jobs:
     runs-on: [self-hosted, Linux, X64, arcana-devs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Per-runner Rust toolchain home
+        # Three runners share the ci-runner account; concurrent jobs installing into one ~/.rustup
+        # collided ("could not rename component ... Directory not empty", run 48812339385).
+        # One runner runs one job at a time, so a home per runner name cannot race.
+        run: |
+          echo "RUSTUP_HOME=$HOME/.rustup-$RUNNER_NAME" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$HOME/.cargo-$RUNNER_NAME" >> "$GITHUB_ENV"
+          echo "$HOME/.cargo-$RUNNER_NAME/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           components: rustfmt,clippy
@@ -102,6 +110,14 @@ jobs:
     runs-on: [self-hosted, Linux, X64, arcana-devs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Per-runner Rust toolchain home
+        # Three runners share the ci-runner account; concurrent jobs installing into one ~/.rustup
+        # collided ("could not rename component ... Directory not empty", run 48812339385).
+        # One runner runs one job at a time, so a home per runner name cannot race.
+        run: |
+          echo "RUSTUP_HOME=$HOME/.rustup-$RUNNER_NAME" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$HOME/.cargo-$RUNNER_NAME" >> "$GITHUB_ENV"
+          echo "$HOME/.cargo-$RUNNER_NAME/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           components: rustfmt,clippy

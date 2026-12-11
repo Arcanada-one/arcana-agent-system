@@ -73,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Default sandbox homes are per account: `/tmp/arcana-runtime-<uid>/{bash,coworker,supervisor}`
+  instead of one `/tmp/arcana-runtime` for every user. The first account to run claimed it `0700` and
+  every other account on the host then failed with "inspect sandbox home: Permission denied"
+  (CI `ci-runner` after a `dev` run on arcana-devs, 2026-12-11).
+
 - `arcana run --work-item` refuses an HTTP-success task response whose ID differs
   from the requested task with `WORK_ITEM_IDENTITY_MISMATCH`, before printing
   returned task details, binding a contract or requesting dependency readiness.

@@ -41,10 +41,11 @@ struct BashInput {
 
 /// The sandbox `HOME` a `BashTool` uses when the caller names none.
 ///
-/// A fixed path under the world-writable `/tmp`, shared by every run on the
-/// host. [`BashTool::with_home`] is how a caller stops sharing it; see that
+/// A fixed per-account path under the world-writable `/tmp`
+/// (`/tmp/arcana-runtime-<uid>/bash`), shared by every run of that account on
+/// the host. [`BashTool::with_home`] is how a caller stops sharing it; see that
 /// method for why a headless run must.
-const FALLBACK_SANDBOX_HOME: &str = "/tmp/arcana-runtime/bash";
+const FALLBACK_SANDBOX_COMPONENT: &str = "bash";
 
 #[derive(Default)]
 pub struct BashTool {
@@ -92,7 +93,7 @@ impl BashTool {
         self
     }
 
-    /// Hand the shell `home` as `HOME` instead of [`FALLBACK_SANDBOX_HOME`].
+    /// Hand the shell `home` as `HOME` instead of the per-account fallback.
     ///
     /// # Why the default is not good enough for a headless run (A2-253)
     ///
@@ -166,11 +167,10 @@ impl Tool for BashTool {
         let parsed: BashInput = serde_json::from_value(input)
             .map_err(|err| ToolError::InvalidInput(err.to_string()))?;
         let timeout_secs = parsed.timeout_seconds.unwrap_or(DEFAULT_TIMEOUT_SECS);
-        let home = self
-            .home
-            .as_deref()
-            .unwrap_or_else(|| std::path::Path::new(FALLBACK_SANDBOX_HOME));
-        let env = CleanEnv::build(home, SAFE_SYSTEM_PATH)
+        let home = self.home.clone().unwrap_or_else(|| {
+            arcana_execution_boundary::default_runtime_home(FALLBACK_SANDBOX_COMPONENT)
+        });
+        let env = CleanEnv::build(&home, SAFE_SYSTEM_PATH)
             .and_then(|env| env.with_declared_vars(&parsed.env_vars))
             .map_err(|err| ToolError::ExecutionFailed(format!("clean environment: {err}")))?;
         let cwd = crate::path_guard::working_directory(self.cwd.as_deref())?;

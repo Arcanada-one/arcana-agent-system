@@ -47,8 +47,9 @@ pub mod transcript;
 pub use env_policy::{CleanEnv, EnvError, ALLOWED_TERMS, ALLOWLIST};
 #[cfg(unix)]
 pub use process::{
-    spawn_piped, spawn_pty, spawn_supervised, BoundaryChild, BoundaryError, BoundaryOutput,
-    OutputPolicy, ProcessSpec, PtyChild, TerminalSize, Termination, SAFE_SYSTEM_PATH,
+    default_runtime_home, spawn_piped, spawn_pty, spawn_supervised, BoundaryChild, BoundaryError,
+    BoundaryOutput, OutputPolicy, ProcessSpec, PtyChild, TerminalSize, Termination,
+    SAFE_SYSTEM_PATH,
 };
 pub use scanner::{QuarantineScanner, ScanError, ScannerConfig, ScannerInit, Stream};
 #[cfg(unix)]
