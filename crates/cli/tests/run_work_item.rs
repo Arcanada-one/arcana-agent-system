@@ -242,6 +242,82 @@ async fn with_no_contract_source_configured_the_run_says_what_would_fix_it() {
 }
 
 #[tokio::test]
+async fn an_unsupported_contract_profile_is_refused_before_any_contract_source_is_used() {
+    let server = muneral_serving(json!({
+        "id": TASK, "title": "a bound work item",
+        "contractDigest": digest_of(PROJECTION.as_bytes()),
+    }))
+    .await;
+    let work = TempDir::new().unwrap();
+    let state = TempDir::new().unwrap();
+    let keys = TempDir::new().unwrap();
+
+    // No contract source is configured: a refusal after source resolution
+    // would say CONTRACT_SOURCE_UNAVAILABLE instead.
+    Command::cargo_bin("arcana")
+        .unwrap()
+        .env_remove("ARCANA_MC_TOKEN")
+        .env_remove("ARCANA_ARGANA_URL")
+        .env("XDG_STATE_HOME", state.path())
+        .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
+        .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
+        .args(["run", "--cwd"])
+        .arg(work.path())
+        .args(["--work-item", TASK])
+        .args(["--contract-profile", "arcanada-kc2-tools/v2"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("CONTRACT_READER_UNSUPPORTED"))
+        .stderr(predicate::str::contains("CONTRACT_SOURCE_UNAVAILABLE").not())
+        .stdout(predicate::str::contains("contract sha256:").not());
+}
+
+#[tokio::test]
+async fn a_strict_profile_binding_prints_the_reader_line() {
+    // SYNTHETIC member-only contract, base64 preimage of
+    // {"tools":{"allow":["read"],"profile":"arcanada-kc2-tools/v1"}}{"revisions":[]}
+    const BYTES: &str =
+        r#"{"tools":{"allow":["read"],"profile":"arcanada-kc2-tools/v1"}}{"revisions":[]}"#;
+    const B64: &str = "eyJ0b29scyI6eyJhbGxvdyI6WyJyZWFkIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX17InJldmlzaW9ucyI6W119";
+    let named = digest_of(BYTES.as_bytes());
+    let server = muneral_serving(json!({
+        "id": TASK, "title": "a bound work item", "contractDigest": named,
+    }))
+    .await;
+    let work = TempDir::new().unwrap();
+    let state = TempDir::new().unwrap();
+    let keys = TempDir::new().unwrap();
+    let contract = keys.path().join("contract.json");
+    std::fs::write(
+        &contract,
+        json!({"digest": named, "canonical": {"bytes_b64": B64}}).to_string(),
+    )
+    .unwrap();
+
+    // The run stops later (readiness is not served); the binding line is the
+    // evidence here, not the run.
+    Command::cargo_bin("arcana")
+        .unwrap()
+        .env_remove("ARCANA_MC_TOKEN")
+        .env("XDG_STATE_HOME", state.path())
+        .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
+        .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
+        .args(["run", "--cwd"])
+        .arg(work.path())
+        .args(["--work-item", TASK])
+        .arg("--contract-file")
+        .arg(&contract)
+        .args(["--contract-profile", "arcanada-kc2-tools/v1"])
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "contract reader: route strict; profile arcanada-kc2-tools/v1; capability strict:arcanada-kc2-tools/v1;",
+        ))
+        .stdout(predicate::str::contains("tools {\"read\"} (from contract)"))
+        .stderr(predicate::str::contains("ARCANA_MC_TOKEN").not());
+}
+
+#[tokio::test]
 async fn a_foreign_work_item_is_refused_with_the_servers_reason() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

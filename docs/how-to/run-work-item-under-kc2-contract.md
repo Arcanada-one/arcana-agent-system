@@ -241,6 +241,49 @@ retains the existing default of `read`, `grep`, `write`, and `edit` without a
 shell. A digest check and tool restriction alone do not establish independent
 semantic fit, current native KC2 authority, or an effect-time revocation lease.
 
+The allowlist must be inside the digested bytes. On the default (legacy) route
+the contract body is read from the re-hashed preimage, and a `tools` member
+that appears only in the document envelope is refused with
+`CONTRACT_POLICY_UNBOUND` instead of being trusted. An envelope `tools` that
+disagrees with the body, a `tools.allow` that is not a list of strings, and a
+text preimage paired with envelope `tools` are refused the same way. Bytes that
+carry the `arcanada-kc2-tools/v1` profile are refused on this route with
+`CONTRACT_PROFILE_ROUTE_REQUIRED`, and an integer outside
+`[-9223372036854775808, 18446744073709551615]` with
+`CONTRACT_READER_UNSUPPORTED`.
+
+### Strict tools profile (`--contract-profile`)
+
+Pass `--contract-profile arcanada-kc2-tools/v1` (requires `--work-item`) to
+read the contract with the member-only strict reader:
+
+```bash
+arcana run --cwd . --work-item <ID> --contract-profile arcanada-kc2-tools/v1
+```
+
+- A profile this build cannot enforce is refused with
+  `CONTRACT_READER_UNSUPPORTED` before any contract byte is read.
+- Only a base64 preimage (`canonical.bytes_b64`) is accepted; it must be a
+  canonical JSON body followed by a canonical JSON object manifest. Anything
+  else is `CONTRACT_CANONICAL_INVALID`.
+- The body must contain `tools` exactly `{"allow": [...], "profile":
+  "arcanada-kc2-tools/v1"}`, with `allow` a sorted, repeat-free subset of
+  `edit`, `grep`, `read`, `write`. A missing `tools` is
+  `CONTRACT_PROFILE_REQUIRED`; any other shape is `CONTRACT_PROFILE_INVALID`.
+  The default tool set is never used on this route.
+- An envelope `tools` must equal the body member exactly, or the run is refused
+  with `CONTRACT_PROFILE_INVALID`.
+- The reader limits are 1 MiB of body, 640 digits per number, nesting depth 64
+  and the integer range above; exceeding one is `CONTRACT_READER_UNSUPPORTED`
+  with a named reason.
+
+The run prints `contract reader: route ...; profile ...; capability ...`, and
+the receipt `contract` section and learning trace record `reader_route`,
+`recognised_profile` and `reader_capability`. Limits: the strict reader checks
+the `tools` member only. Other body members and the manifest content are not
+validated (not measured), allow-lists in the test fixtures are synthetic (no
+live contract measured), and the profile grants no admission authority.
+
 ## Notes
 
 - **The agent key must be in a file.**  The value of `ARCANA_MUNERAL_KEY_FILE`
@@ -262,6 +305,7 @@ semantic fit, current native KC2 authority, or an effect-time revocation lease.
   binding checked against the live endpoint.
 
 - **Other refusal codes** (`CONTRACT_DIGEST_MALFORMED`, `CONTRACT_NOT_FOUND`,
-  `CONTRACT_UNVERIFIABLE`, `CONTRACT_SOURCE_UNAVAILABLE`) follow the same
+  `CONTRACT_UNVERIFIABLE`, `CONTRACT_SOURCE_UNAVAILABLE`, and the reader codes
+  above) follow the same
   pattern: the code on stderr, the detail on the same line, and the machine-
   readable marker on stdout.  All happen before the first model call.

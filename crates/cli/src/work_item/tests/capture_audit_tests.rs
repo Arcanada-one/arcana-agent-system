@@ -58,12 +58,12 @@ impl Fixture {
             b"right source, independently selected\n",
         )
         .unwrap();
-        let projection = "Inspect sources using read; retain the audit separately.";
+        // The allowlist lives inside the digested bytes, not in the envelope.
+        let bytes = r#"{"task":"Inspect sources using read; retain the audit separately.","tools":{"allow":["read"]}}{"revisions":[]}"#;
         let contract_path = inputs.path().join("contract.json");
         let raw = json!({
-            "digest":digest_of(projection.as_bytes()),
-            "projection":projection,
-            "tools":{"allow":["read"]}
+            "digest":digest_of(bytes.as_bytes()),
+            "canonical_bytes":bytes
         });
         fs::write(&contract_path, raw.to_string()).unwrap();
         let document: ContractDocument = serde_json::from_value(raw).unwrap();

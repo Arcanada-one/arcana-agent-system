@@ -237,13 +237,12 @@ async fn actual_reads_retain_separate_bundles_and_protected_sources_after_captur
     let inputs = TempDir::new().unwrap();
     let root = work.path().canonicalize().unwrap();
     fs::write(root.join("README.md"), SEED).unwrap();
-    let projection = "Inspect sources with read; return a bounded assessment.";
+    // The allowlist lives inside the digested bytes, not in the envelope.
+    let bytes = r#"{"task":"Inspect sources with read; return a bounded assessment.","tools":{"allow":["read"]}}{"revisions":[]}"#;
     let contract_path = inputs.path().join("contract.json");
     fs::write(
         &contract_path,
-        json!({"digest":digest_of(projection.as_bytes()),
-        "projection":projection,"tools":{"allow":["read"]}})
-        .to_string(),
+        json!({"digest":digest_of(bytes.as_bytes()),"canonical_bytes":bytes}).to_string(),
     )
     .unwrap();
     let (first, first_index) = capture_read(

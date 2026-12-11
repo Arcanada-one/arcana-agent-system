@@ -7,7 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `arcana run --work-item <ID> --contract-profile arcanada-kc2-tools/v1` reads
+  the contract with a member-only strict reader for the `arcanada-kc2-tools/v1`
+  tools profile, conformant with the Knowledge Contract reference reader (its
+  44 reader vectors are vendored and run in the test suite). The reader takes
+  only a base64 preimage split into a canonical body and a canonical object
+  manifest, requires the closed `tools` member `{allow, profile}` in the body,
+  compares any envelope `tools` exactly, and enforces declared limits (1 MiB
+  body, 640 digits per number, depth 64, integers in the signed/unsigned 64-bit
+  range). Refusals: `CONTRACT_PROFILE_REQUIRED`, `CONTRACT_PROFILE_INVALID`,
+  `CONTRACT_CANONICAL_INVALID`, `CONTRACT_READER_UNSUPPORTED`,
+  `CONTRACT_POLICY_UNBOUND`. The receipt `contract` section and the learning
+  trace record `reader_route`, `recognised_profile` and `reader_capability`.
+  Limits: allow-lists in the fixtures are synthetic and no live contract was
+  measured; other body members and the manifest content are not validated
+  (not measured); the profile carries no grant or admission authority (not
+  measured).
+
 ### Changed
+
+- The default (legacy) contract route takes the tool allowlist only from the
+  digested bytes. A `tools` member present only in the envelope, an envelope
+  that disagrees with the body, a malformed `tools.allow`, or envelope `tools`
+  paired with a text preimage is refused with `CONTRACT_POLICY_UNBOUND`.
+  Profile-marked bytes are refused with `CONTRACT_PROFILE_ROUTE_REQUIRED`, and
+  integers outside the supported range with `CONTRACT_READER_UNSUPPORTED`.
+  Contracts that relied on envelope-only `tools` must move the member into the
+  digested body.
 
 - Opt-in work-item captures use a private audit journal initialized before
   execution and seal its exact bytes as `audit.jsonl` after the writer closes.

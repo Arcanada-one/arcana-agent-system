@@ -82,6 +82,7 @@ fn main() {
             prompt,
             work_item,
             contract_file,
+            contract_profile,
             ground_truth,
             evidence_dir,
             prompt_stdin,
@@ -99,6 +100,7 @@ fn main() {
                 prompt,
                 work_item,
                 contract_file,
+                contract_profile,
                 ground_truth,
                 evidence_dir,
                 prompt_stdin,
@@ -144,6 +146,7 @@ fn run_headless(
     prompt: Option<String>,
     work_item: Option<String>,
     contract_file: Option<PathBuf>,
+    contract_profile: Option<String>,
     ground_truth: Vec<PathBuf>,
     evidence_dir: Option<PathBuf>,
     prompt_stdin: bool,
@@ -170,6 +173,7 @@ fn run_headless(
         return arcana_cli::work_item::run(arcana_cli::work_item::WorkItemRequest {
             id,
             contract_file,
+            contract_profile,
             ground_truth,
             evidence_dir,
             run: arcana_cli::run::RunRequest {

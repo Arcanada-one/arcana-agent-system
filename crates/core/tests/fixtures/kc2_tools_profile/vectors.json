@@ -1,0 +1,1253 @@
+{
+ "canonical_rule": "json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True); integers only",
+ "not_measured": [
+  "body members other than tools",
+  "closure manifest",
+  "contract digest",
+  "admitted Constraint/Policy source",
+  "grant"
+ ],
+ "profile": "arcanada-kc2-tools/v1",
+ "reader_capacity": {
+  "max_body_bytes": 1048576,
+  "max_depth": 64,
+  "max_int_digits": 640
+ },
+ "reader_int_range": [
+  -9223372036854775808,
+  18446744073709551615
+ ],
+ "status": "CANDIDATE",
+ "synthetic_policies": {
+  "foreign-policy@r9": {
+   "current_revision": "foreign-policy@r9",
+   "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+   "revision": "foreign-policy@r9",
+   "subject": "foreign-subject"
+  },
+  "synthetic-policy@alias": {
+   "current_revision": "synthetic-policy@r2",
+   "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+   "revision": "synthetic-policy@r2",
+   "subject": "synthetic-subject"
+  },
+  "synthetic-policy@r1": {
+   "current_revision": "synthetic-policy@r2",
+   "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+   "revision": "synthetic-policy@r1",
+   "subject": "synthetic-subject"
+  },
+  "synthetic-policy@r2": {
+   "current_revision": "synthetic-policy@r2",
+   "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+   "revision": "synthetic-policy@r2",
+   "subject": "synthetic-subject"
+  }
+ },
+ "vectors": [
+  {
+   "expect": {
+    "member": "{\"allow\":[],\"profile\":\"arcanada-kc2-tools/v1\"}",
+    "member_sha256": "63c3b287bbd87b1615d5039ba3aa07624c1c96c35465a04af1e787ba47e5dab4"
+   },
+   "input": {
+    "allow": [],
+    "closure_revisions": [],
+    "mode": "live",
+    "policy_ref": null,
+    "resolver": null,
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "live_deny_all",
+   "provenance": "live"
+  },
+  {
+   "expect": {
+    "member": "{\"allow\":[],\"profile\":\"arcanada-kc2-tools/v1\"}",
+    "member_sha256": "63c3b287bbd87b1615d5039ba3aa07624c1c96c35465a04af1e787ba47e5dab4"
+   },
+   "input": {
+    "allow": [],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "live",
+    "policy_ref": null,
+    "resolver": null,
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "live_deny_all_with_revisions",
+   "provenance": "live"
+  },
+  {
+   "expect": {
+    "reason": "closure_empty",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [],
+    "mode": "live",
+    "policy_ref": null,
+    "resolver": null,
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "live_rw_no_revisions",
+   "provenance": "live"
+  },
+  {
+   "expect": {
+    "reason": "policy_missing",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "live",
+    "policy_ref": null,
+    "resolver": null,
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "live_rw_policy_missing",
+   "provenance": "live"
+  },
+  {
+   "expect": {
+    "reason": "policy_reference_unresolved",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "live",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": null,
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "live_rw_no_resolver",
+   "provenance": "live"
+  },
+  {
+   "expect": {
+    "reason": "no_admitted_policy_source",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "live",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "live_rw_synthetic_resolver",
+   "provenance": "live"
+  },
+  {
+   "expect": {
+    "member": "{\"allow\":[],\"profile\":\"arcanada-kc2-tools/v1\"}",
+    "member_sha256": "63c3b287bbd87b1615d5039ba3aa07624c1c96c35465a04af1e787ba47e5dab4"
+   },
+   "input": {
+    "allow": [],
+    "closure_revisions": [],
+    "mode": "synthetic",
+    "policy_ref": null,
+    "resolver": null,
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_deny_all",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     null,
+     "synthetic-policy@r2"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_closure_entry_null",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_digest_mismatch",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1",
+     "synthetic-policy@alias"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@alias",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_revision_mismatch",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "member": "{\"allow\":[\"edit\",\"grep\",\"read\",\"write\"],\"profile\":\"arcanada-kc2-tools/v1\"}",
+    "member_sha256": "ae8e06ecc9f64df15dd5a4b1ac362d59408872a68f2058f9eccd931acc957a5c"
+   },
+   "input": {
+    "allow": [
+     "edit",
+     "grep",
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_all_four",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "member": "{\"allow\":[\"read\",\"write\"],\"profile\":\"arcanada-kc2-tools/v1\"}",
+    "member_sha256": "d90ef8858aee3f9ece201950caf6b32969730828495d5351b82968dee2781bec"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "member": "{\"allow\":[\"read\",\"write\"],\"profile\":\"arcanada-kc2-tools/v1\"}",
+    "member_sha256": "d90ef8858aee3f9ece201950caf6b32969730828495d5351b82968dee2781bec"
+   },
+   "input": {
+    "allow": [
+     "write",
+     "read"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_unsorted_input",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "closure_empty",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_no_revisions",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_missing",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": null,
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_missing",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_reference_invalid",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "scope": "all",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_reference_invalid",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_reference_unresolved",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r7",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_unresolved",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_foreign",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "foreign-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_foreign_reference",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_foreign",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1",
+     "foreign-policy@r9"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+     "revision": "foreign-policy@r9",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_foreign_record",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_digest_mismatch",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_digest_mismatch",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_stale",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1",
+     "synthetic-policy@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+     "revision": "synthetic-policy@r1",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_stale",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "reason": "policy_not_in_closure",
+    "refusal": "CONTRACT_POLICY_SOURCE_UNRESOLVED"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "closure_revisions": [
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_rw_policy_not_in_closure",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "shell"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_shell",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "allow": [
+     "Read"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_alias_case",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "allow": [
+     "read",
+     "read"
+    ],
+    "closure_revisions": [
+     "synthetic-policy@r2",
+     "synthetic-source@r1"
+    ],
+    "mode": "synthetic",
+    "policy_ref": {
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "synthetic-policy@r2",
+     "subject": "synthetic-subject"
+    },
+    "resolver": "synthetic",
+    "subject": "synthetic-subject"
+   },
+   "kind": "producer",
+   "name": "synthetic_duplicate",
+   "provenance": "synthetic"
+  },
+  {
+   "expect": {
+    "allow": [],
+    "body_sha256": "036156499f56b7292284c813c49010256af56ae60d0ca901cd636322b4958d05"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOltdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "deny_all",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "f63784edd5ee05744ba25d1ce8fd950b3d28ae5625d36e48115ef550aff3cf9b"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "rw",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "edit",
+     "grep",
+     "read",
+     "write"
+    ],
+    "body_sha256": "a4e1c49f8f2b6ea6181c15c8aa19395244868a05019843f95b5f9625cd3cfd13"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsiZWRpdCIsImdyZXAiLCJyZWFkIiwid3JpdGUiXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "all_four",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "f63784edd5ee05744ba25d1ce8fd950b3d28ae5625d36e48115ef550aff3cf9b"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": {
+     "allow": [
+      "read",
+      "write"
+     ],
+     "profile": "arcanada-kc2-tools/v1"
+    }
+   },
+   "kind": "reader",
+   "name": "rw_envelope_agrees",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": {
+     "allow": [
+      "read"
+     ],
+     "profile": "arcanada-kc2-tools/v1"
+    }
+   },
+   "kind": "reader",
+   "name": "rw_envelope_disagrees",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "d1d5580ee46c477d9c2f678a7cf0f286d4bff937d24e9c736258bef39c4dd983"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6LTkyMjMzNzIwMzY4NTQ3NzU4MDgsInRvb2xzIjp7ImFsbG93IjpbInJlYWQiLCJ3cml0ZSJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_i64_min",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "f2a126f0e78a5a2104b3ada00cd8c29e329faf049cad1ea7c9d7e3ec15b48e57"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MTg0NDY3NDQwNzM3MDk1NTE2MTUsInRvb2xzIjp7ImFsbG93IjpbInJlYWQiLCJ3cml0ZSJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_u64_max",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "integer_out_of_range",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6LTkyMjMzNzIwMzY4NTQ3NzU4MDksInRvb2xzIjp7ImFsbG93IjpbInJlYWQiLCJ3cml0ZSJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_i64_min_minus_1",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "integer_out_of_range",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MTg0NDY3NDQwNzM3MDk1NTE2MTYsInRvb2xzIjp7ImFsbG93IjpbInJlYWQiLCJ3cml0ZSJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_u64_max_plus_1",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "integer_out_of_range",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MTYwNjkzODA0NDI1ODk5MDI3NTU0MTk2MjA5MjM0MTE2MjYwMjUyMjIwMjk5Mzc4Mjc5MjgzNTMwMTM3NiwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_pow2_200",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "7cbf2338f5df17b1682e9e7fd7e4138fea3e486c165776e23a36eedfa3b6efe3"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6ImNhZlx1MDBlOSBcdTA0MzdcdTA0M2RcdTA0MzBcdTA0NDciLCJ0b29scyI6eyJhbGxvdyI6WyJyZWFkIiwid3JpdGUiXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "unicode_bmp_escaped",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "9b444209da0490f12c36b4010ed6fbb506b1961dab9f3f6fd6e8dba89cc44ba1"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6Ilx1ZDgzZFx1ZGUwMCBcdWQ4MzRcdWRkMWUiLCJ0b29scyI6eyJhbGxvdyI6WyJyZWFkIiwid3JpdGUiXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "unicode_pair_escaped",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "87f368e86f829d45723ca3f29d817e2baad0b974e5d88ccf5b7ee157fd23c221"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6ImFcdTAwMDFcdTAwN2ZcIlxcXG5cdCB6XHUwMDAwIiwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "unicode_controls_escaped",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6ImNhZsOpIiwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "unicode_raw_utf8",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6InhcdWQ4MDB5IiwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "unicode_lone_surrogate",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6Iv8iLCJ0b29scyI6eyJhbGxvdyI6W10sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "not_utf8",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "77u/eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "utf8_bom",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwgInRvb2xzIjp7ImFsbG93IjpbInJlYWQiLCJ3cml0ZSJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "whitespace",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJ0b29scyI6eyJhbGxvdyI6W10sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifSwib3RoZXIiOjB9",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "members_unsorted",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwib3RoZXIiOjEsInRvb2xzIjp7ImFsbG93IjpbXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "member_repeated",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MS41LCJ0b29scyI6eyJhbGxvdyI6WyJyZWFkIiwid3JpdGUiXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "float",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_CANONICAL_INVALID"
+   },
+   "input": {
+    "body_b64": "W10=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "body_is_array",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_REQUIRED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MH0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_missing",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOm51bGx9",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_null",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOltdLCJkZWZhdWx0Ijoibm8tc2hlbGwiLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_extra_member",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOltdfX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_profile_missing",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOltdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YyIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_profile_other",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOiJyZWFkIiwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_allow_string",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsInNoZWxsIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_allow_shell",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsiUmVhZCJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_allow_alias_case",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsInJlYWQiXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_allow_duplicate",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "refusal": "CONTRACT_PROFILE_INVALID"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MCwidG9vbHMiOnsiYWxsb3ciOlsid3JpdGUiLCJyZWFkIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "tools_allow_unsorted",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "integer_out_of_range",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OSwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_640_digits",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "number_digits_over_capacity",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTksInRvb2xzIjp7ImFsbG93IjpbInJlYWQiLCJ3cml0ZSJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_641_digits",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "number_digits_over_capacity",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTksInRvb2xzIjp7ImFsbG93IjpbXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_5000_digits",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "number_digits_over_capacity",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6IDk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5LCJ0b29scyI6eyJhbGxvdyI6W10sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "int_641_digits_not_canonical",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "2d75b6e4d005704b2904b0cea9026fe17b60da975206cbabfd9451bb016105b5"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6Ijk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5IiwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "string_5000_digits",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "49404f63a616411f879c66d8cf67e224e76a17f8c681c08250b93002e17372e4"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6W1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbMF1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXSwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "depth_64",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "depth_over_capacity",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6W1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbWzBdXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dLCJ0b29scyI6eyJhbGxvdyI6WyJyZWFkIiwid3JpdGUiXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "depth_65",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "depth_over_capacity",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6W1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1tbW1swXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV1dXV0sInRvb2xzIjp7ImFsbG93IjpbInJlYWQiLCJ3cml0ZSJdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "depth_3000",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "7c0f3833db49eef0ce7d91b2ce9ded4f6deba9ced0cbda09bd4e062cc8607bb1"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6WzcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDcsNyw3LDddLCJ0b29scyI6eyJhbGxvdyI6WyJyZWFkIiwid3JpdGUiXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "many_short_numbers_700_digits",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "number_digits_over_capacity",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6MC4xMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSwidG9vbHMiOnsiYWxsb3ciOltdLCJwcm9maWxlIjoiYXJjYW5hZGEta2MyLXRvb2xzL3YxIn19",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "fraction_641_digits",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "reason": "number_digits_over_capacity",
+    "refusal": "CONTRACT_READER_UNSUPPORTED"
+   },
+   "input": {
+    "body_b64": "eyJhIjoiXG4iLCJvdGhlciI6OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTksInRvb2xzIjp7ImFsbG93IjpbXSwicHJvZmlsZSI6ImFyY2FuYWRhLWtjMi10b29scy92MSJ9fQ==",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "escape_then_641_digits",
+   "provenance": "reader"
+  },
+  {
+   "expect": {
+    "allow": [
+     "read",
+     "write"
+    ],
+    "body_sha256": "11025b7aaf830e8eff9879d7509942de6dc80c73021b360b4bc8e739eb9f99db"
+   },
+   "input": {
+    "body_b64": "eyJvdGhlciI6IltbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFxbW1t7e3tcIlxcW1tbe3t7XCJcXFtbW3t7e1wiXFw5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5IiwidG9vbHMiOnsiYWxsb3ciOlsicmVhZCIsIndyaXRlIl0sInByb2ZpbGUiOiJhcmNhbmFkYS1rYzItdG9vbHMvdjEifX0=",
+    "envelope": null
+   },
+   "kind": "reader",
+   "name": "brackets_and_escapes_in_string",
+   "provenance": "reader"
+  }
+ ]
+}

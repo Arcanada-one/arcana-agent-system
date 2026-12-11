@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.place/schemas/arcanada-kc2-tools-v1.schema.json",
+  "title": "arcanada-kc2-tools/v1 tools member (CANDIDATE)",
+  "description": "The closed `tools` member of a contract body that opts in to arcanada-kc2-tools/v1. Only this member is public here; the other body members and the closure manifest follow the contract owner's schema, which this repository does not publish. Sorted order of `allow` is checked by tools/kc2_tools_profile.py, since JSON Schema cannot express it. Schema validity is not a grant: a non-empty allow-list still needs an admitted Constraint/Policy source.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["allow", "profile"],
+  "properties": {
+    "profile": {"const": "arcanada-kc2-tools/v1"},
+    "allow": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 4,
+      "items": {"enum": ["edit", "grep", "read", "write"]}
+    }
+  }
+}

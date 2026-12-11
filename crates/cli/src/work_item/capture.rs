@@ -433,20 +433,17 @@ mod tests {
     use super::*;
     use arcana_connectors::contract_source::FileContractSource;
     use arcana_core::agent_loop::{RunOutput, TerminalReason};
-    use arcana_core::contract::{verify, ContractBinding, ContractDocument, ContractTools};
+    use arcana_core::contract::{verify, ContractBinding, ContractDocument};
     use tempfile::TempDir;
 
     // Constructed summaries deliberately test persistence and local delivery,
     // including states the current driver's successful path does not emit.
     // The sibling integration module separately drives the real runtime.
     fn fixture(root: &Path, text: Option<&str>) -> (RunSummary, ReadinessReceipt, ContractBinding) {
-        let projection = "Inspect the source and report findings.";
+        let bytes = r#"{"task":"Inspect the source and report findings.","tools":{"allow":["read","grep"]}}{"revisions":[]}"#;
         let document = ContractDocument {
-            digest: digest_of(projection.as_bytes()),
-            projection: serde_json::json!(projection),
-            tools: Some(ContractTools {
-                allow: vec!["read".into(), "grep".into()],
-            }),
+            digest: digest_of(bytes.as_bytes()),
+            canonical_bytes: Some(bytes.to_owned()),
             ..ContractDocument::default()
         };
         let binding = verify(&document.digest, &document).unwrap();

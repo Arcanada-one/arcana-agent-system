@@ -10,10 +10,12 @@ use async_trait::async_trait;
 use serde_json::json;
 
 fn binding() -> ContractBinding {
-    let text = "synthetic read-only contract";
+    // The allowlist lives inside the digested bytes: an envelope-only `tools`
+    // is refused (CONTRACT_POLICY_UNBOUND), so a fixture states it in the body.
+    let text = r#"{"role":"synthetic","tools":{"allow":["read"]}}{"revisions":[]}"#;
     let digest = digest_of(text.as_bytes());
     let doc: ContractDocument = serde_json::from_value(json!({
-        "digest": digest, "projection": text, "tools": {"allow": ["read"]},
+        "digest": digest, "canonical_bytes": text,
     }))
     .unwrap();
     verify(&digest, &doc).unwrap()

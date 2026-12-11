@@ -42,7 +42,9 @@ use arcana_connectors::contract_source::{
     ArganaContractClient, ContractSource, FileContractSource,
 };
 use arcana_connectors::muneral::{MuneralClient, WorkItem, WorkItemReadiness};
-use arcana_core::contract::{verify, ContractBinding, ContractRefusal};
+use arcana_core::contract::{
+    check_reader_mode, verify_with, ContractBinding, ContractRefusal, ReaderMode,
+};
 use arcana_core::contract_authority::{
     admit_then, AdmittedContract, UnavailableContractAuthority, WorkItemScope,
 };
@@ -61,6 +63,9 @@ pub struct WorkItemRequest {
     /// Read the contract from this file instead of from Argana. The receipt
     /// records which was used. Neither source supplies admission authority.
     pub contract_file: Option<PathBuf>,
+    /// Strict profile to enforce (`--contract-profile`); `None` is the
+    /// recorded legacy route.
+    pub contract_profile: Option<String>,
     /// Files quoted into the brief as ground truth about this repository, in
     /// the order the dispatcher named them. See [`crate::ground_truth`].
     pub ground_truth: Vec<PathBuf>,
@@ -116,7 +121,13 @@ async fn run_async(request: WorkItemRequest) -> i32 {
     };
 
     // Step 3.
-    let (source, binding) = match bind_contract(request.contract_file.as_deref(), &digest).await {
+    let (source, binding) = match bind_contract(
+        request.contract_file.as_deref(),
+        request.contract_profile.as_deref(),
+        &digest,
+    )
+    .await
+    {
         Ok(bound) => bound,
         Err(code) => return code,
     };
@@ -418,8 +429,14 @@ fn report_capture(
 /// refusal before the first model call and they all print the same way.
 async fn bind_contract(
     contract_file: Option<&Path>,
+    contract_profile: Option<&str>,
     digest: &str,
 ) -> Result<(Box<dyn ContractSource>, ContractBinding), i32> {
+    // An unsupported strict profile is refused before a source is resolved or
+    // any contract byte is fetched.
+    let mode =
+        contract_profile.map_or(ReaderMode::Legacy, |profile| ReaderMode::Strict { profile });
+    check_reader_mode(mode).map_err(|refusal| refuse(refusal.code(), &refusal.to_string()))?;
     let source: Box<dyn ContractSource> = resolve_source(contract_file)
         .map_err(|refusal| refuse(refusal.code(), &refusal.to_string()))?;
     println!(
@@ -427,15 +444,22 @@ async fn bind_contract(
         source.origin(),
         source.label()
     );
-    let binding = fetch_and_verify(source.as_ref(), digest)
+    let binding = fetch_and_verify(source.as_ref(), digest, mode)
         .await
         .map_err(|refusal| refuse(refusal.code(), &refusal.to_string()))?;
     println!(
-        "contract verified: {} re-hashed over its {}; tools {:?} (from {})",
+        "contract verified: {} re-hashed over its {}; policy {}; tools {:?} (from {})",
         binding.digest(),
         binding.preimage().as_str(),
+        binding.policy_binding().as_str(),
         binding.allowlist(),
         binding.allowlist_source().as_str(),
+    );
+    println!(
+        "contract reader: route {}; profile {}; capability {}",
+        binding.reader_route().as_str(),
+        binding.profile().unwrap_or("none"),
+        binding.reader_capability(),
     );
     Ok((source, binding))
 }
@@ -546,9 +570,10 @@ fn resolve_source(file: Option<&Path>) -> Result<Box<dyn ContractSource>, Contra
 async fn fetch_and_verify(
     source: &dyn ContractSource,
     digest: &str,
+    mode: ReaderMode<'_>,
 ) -> Result<ContractBinding, ContractRefusal> {
     let document = source.fetch(digest).await?;
-    verify(digest, &document)
+    verify_with(digest, &document, mode)
 }
 
 /// `arcana <version> (<git sha>)` — what produced the receipt.
@@ -704,10 +729,14 @@ mod first_a_tests {
     }
 
     fn binding(label: &str) -> arcana_core::contract::ContractBinding {
-        let text = format!("synthetic read-only contract {label}");
+        // The allowlist lives inside the digested bytes, not in the envelope.
+        let text = format!(
+            "{}{{\"revisions\":[]}}",
+            json!({"label": label, "tools": {"allow": ["read"]}})
+        );
         let digest = digest_of(text.as_bytes());
         let document: CoreContractDocument = serde_json::from_value(json!({
-            "digest": digest, "projection": text, "tools": {"allow": ["read"]}
+            "digest": digest, "canonical_bytes": text
         }))
         .unwrap();
         verify(&digest, &document).unwrap()
@@ -861,6 +890,7 @@ mod first_a_tests {
         let request = WorkItemRequest {
             id: case.task.into(),
             contract_file: None,
+            contract_profile: None,
             ground_truth: vec![],
             evidence_dir: None,
             run: request(tmp_path),
@@ -1030,6 +1060,7 @@ mod first_a_tests {
         let request = WorkItemRequest {
             id: "fixture-task".into(),
             contract_file: None,
+            contract_profile: None,
             ground_truth: vec![],
             evidence_dir: None,
             run: request(tmp.path()),
@@ -1101,16 +1132,13 @@ mod first_a_tests {
 #[allow(clippy::unwrap_used)]
 mod prompt_tests {
     use super::*;
-    use arcana_core::contract::{digest_of, ContractDocument, ContractTools};
+    use arcana_core::contract::{digest_of, verify, ContractDocument};
 
     fn prompt(expectation: crate::effect::EffectExpectation) -> String {
-        let projection = "Inspect the repository and explain the evidence.";
+        let bytes = r#"{"task":"Inspect the repository and explain the evidence.","tools":{"allow":["read","grep"]}}{"revisions":[]}"#;
         let document = ContractDocument {
-            digest: digest_of(projection.as_bytes()),
-            projection: serde_json::json!(projection),
-            tools: Some(ContractTools {
-                allow: vec!["read".into(), "grep".into()],
-            }),
+            digest: digest_of(bytes.as_bytes()),
+            canonical_bytes: Some(bytes.to_owned()),
             ..ContractDocument::default()
         };
         let binding = verify(&document.digest, &document).unwrap();
