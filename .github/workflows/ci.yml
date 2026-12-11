@@ -24,7 +24,11 @@ permissions:
 
 jobs:
   lint-test:
-    runs-on: ubuntu-24.04
+    # All CI runs on our own runners (operator order 2026-11-17; DEUS-Arcana 19a04ce9). `arcana-devs`
+    # is three runners on arcana-devs under `ci-runner`: no sudo, no docker group. This repository is
+    # PUBLIC, so a fork's pull request never runs on them: the guard below skips it instead.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, arcana-devs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -57,26 +61,45 @@ jobs:
         # A2-361. `.env.example` is the env source graph admission's `v-config-schema` reads; this
         # also resolves reads through a `const` name, which that verifier does not.
         run: dev-tools/check-env-declared.py
+      - name: Provision pinned bats and shellcheck (no sudo on our runners)
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/ci-tools"
+          mkdir -p "$tools/bin"
+          curl -sSfL --retry 2 -o "$tools/bats.tar.gz" \
+            https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.1.tar.gz
+          printf '%s  %s\n' 5c57ed9616b78f7fd8c553b9bae3c7c9870119edd727ec17dbd1185c599f79d9 \
+            "$tools/bats.tar.gz" | sha256sum --check --strict
+          tar -xzf "$tools/bats.tar.gz" -C "$tools"
+          ln -sf "$tools/bats-core-1.11.1/bin/bats" "$tools/bin/bats"
+          curl -sSfL --retry 2 -o "$tools/shellcheck.tar.xz" \
+            https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz
+          printf '%s  %s\n' 6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87 \
+            "$tools/shellcheck.tar.xz" | sha256sum --check --strict
+          tar -xJf "$tools/shellcheck.tar.xz" -C "$tools/bin" --strip-components=1 shellcheck-v0.10.0/shellcheck
+          echo "$tools/bin" >> "$GITHUB_PATH"
       - name: SEC-0030 governance and platform control contracts
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bats
+          bats --version
+          shellcheck --version
           bats dev-tools/tests
           shellcheck -S warning \
             dev-tools/*.sh \
             packaging/tests/*.sh
 
   platform-isolation:
+    # The macOS leg of this matrix, and `platform-native-negative-controls`, moved to
+    # macos-native.yml: the organization has no self-hosted macOS runner, and GitHub-hosted runners
+    # are not used. Until one exists those two contexts are NOT_MEASURED, and release.yml's preflight
+    # (which requires them) keeps a release from being cut.
     name: platform-contract-mock / ${{ matrix.platform }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: linux
-            os: ubuntu-24.04
-          - platform: macos
-            os: macos-15
-    runs-on: ${{ matrix.os }}
+    runs-on: [self-hosted, Linux, X64, arcana-devs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -92,26 +115,24 @@ jobs:
         run: bash -n packaging/broker-lifecycle.sh packaging/tests/lifecycle-rehearsal.sh
 
   security-audit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     uses: Arcanada-one/datarim/.github/workflows/reusable-security-audit.yml@2ef3dc606919c1b82c5fb440b49519f7f2a1e293 # v4.12.9
     with:
       stack: rust_cargo
-      # Public pull-request code must not execute on a persistent self-hosted
-      # runner. Use an ephemeral GitHub-hosted image.
-      runner_labels: '["ubuntu-24.04"]'
+      # Public pull-request code must not execute on a persistent self-hosted runner: the job
+      # guard above skips fork pull requests, so only this repository's own code reaches it.
+      runner_labels: '["self-hosted","Linux","X64","arcana-devs"]'
 
   network-exposure-lint:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     uses: Arcanada-one/datarim/.github/workflows/network-exposure-lint.yml@2ef3dc606919c1b82c5fb440b49519f7f2a1e293 # v4.12.9
     with:
       compose_paths: ''
       datarim_ref: '2ef3dc606919c1b82c5fb440b49519f7f2a1e293'
-      # Pinned to a hosted runner for the same reason security-audit above is: the
-      # reusable workflow defaults to ["self-hosted","linux","ci-general"], and that
-      # pool is oversubscribed. Jobs queued there expire after 24h and are
-      # auto-cancelled, which surfaces as a FAILED rollup even though nothing ran —
-      # blocking every PR on a required context that never executed. This job needs
-      # no self-hosted resource: it checks out two repos, installs its own yq, and
-      # runs a script.
-      runner_labels: '["ubuntu-24.04"]'
+      # Not the reusable default ["self-hosted","linux","ci-general"]: that pool is oversubscribed,
+      # and a job queued there for 24h is cancelled and reads as a failed rollup. The arcana-devs
+      # pool carries the rest of this workflow.
+      runner_labels: '["self-hosted","Linux","X64","arcana-devs"]'
 
   changelog:
     # A user-visible change is not finished at the commit: `release.yml` builds
@@ -125,13 +146,14 @@ jobs:
     # Escape hatch: label the PR `no-changelog` for refactors, tests and
     # internal-only edits. Deliberate and visible in the PR, not silent.
     name: changelog
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, arcana-devs]
     # NOT `== 'pull_request'` (A2-238). That equality SKIPS the job for every other event this
     # workflow declares, and a skipped job is reported as a success — which is exactly what happened
     # in the `gh workflow run ci.yml --ref <branch>` workaround A2-234 had to use while stacked pull
     # requests got no checks at all: the run went green with the changelog gate never evaluated.
     # The trigger fix above removes the need for that workaround; this removes the trap in it.
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    # A fork's pull request is skipped (PUBLIC repository, our persistent runners).
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
       # Read-only, and only so that a manually dispatched run can find the pull request its ref
@@ -212,7 +234,7 @@ jobs:
     # approval required by SEC0030; that human signature has since been removed
     # -- see docs/how-to/deployment.md.)
     name: release-pending
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, arcana-devs]
     if: github.event_name != 'pull_request'
     timeout-minutes: 5
     steps:
@@ -251,23 +273,3 @@ jobs:
           echo "'gh release list' still shows the previous version as Latest."
           echo "Cut the release, or revert the bump if it is not going out."
           exit 1
-
-  platform-native-negative-controls:
-    name: platform-native-negative-controls / macos-xpc-sandbox
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prove XPC message identity and inherited App Sandbox denials
-        run: bash packaging/tests/macos-live-xpc-sandbox.sh
-      - name: Confirm exact launchd test resource cleanup
-        if: always()
-        run: |
-          if launchctl print "gui/$(id -u)" 2>/dev/null | grep -Fq one.arcanada.sec0030.; then
-            printf '%s\n' 'stale SEC-0030 launchd resource' >&2
-            exit 1
-          fi
-          if launchctl print "user/$(id -u)" 2>/dev/null | grep -Fq one.arcanada.sec0030.; then
-            printf '%s\n' 'stale SEC-0030 launchd resource' >&2
-            exit 1
-          fi

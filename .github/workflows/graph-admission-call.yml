@@ -47,6 +47,9 @@ jobs:
     uses: ./.github/workflows/graph-admission.yml
     with:
       program_ref: "cdbf3b4e4920a68f08136dca510a0b0c8d2dbec5"
+      # The callee defaults to ubuntu-latest, a GitHub-hosted runner; all CI runs on our own. It
+      # passes this string to runs-on as ONE label (no fromJSON in the vendored, hash-pinned copy).
+      runs_on: arcana-devs
       # AUP-GRAPH-006:gate2b. The fingerprint of the Ed25519 key that signs the vendored bundle's
       # BUNDLE.json. It lives HERE, in this repository's own workflow file, deliberately OUTSIDE
       # .github/graph-admission/: a fingerprint kept inside the bundle would be replaced by the very

@@ -1,0 +1,57 @@
+name: macos-native
+
+# The macOS checks of this repository, split out of ci.yml on 2026-12-11.
+#
+# Every job here needs a real macOS host (XPC, App Sandbox, launchd), and all CI runs on our own
+# runners (operator order 2026-11-17): GitHub-hosted runners are not used. The organization has
+# no self-hosted macOS runner, so these jobs are started by hand only, once a runner with the
+# labels below is registered. Until then the two contexts are NOT_MEASURED, and release.yml's
+# preflight, which requires both, keeps a release from being cut. That is deliberate: a release
+# without its macOS controls must not happen silently.
+#
+# reverse_if: a self-hosted macOS runner (labels self-hosted, macOS, ARM64) is registered for this
+# repository. Then add `push: branches: [main]` here, or move the jobs back into ci.yml.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  platform-contract-mock-macos:
+    name: platform-contract-mock / macos
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: rustfmt,clippy
+      - name: Common contract and platform identity probes
+        run: cargo test --locked --workspace
+      - name: Build live broker executable
+        run: cargo build --locked --package arcana-credential-broker --bin arcana-credential-broker
+      - name: Rehearse live install, failed upgrade, and binary-plus-config rollback
+        run: bash packaging/tests/lifecycle-rehearsal.sh
+      - name: Validate lifecycle shell
+        run: bash -n packaging/broker-lifecycle.sh packaging/tests/lifecycle-rehearsal.sh
+
+  platform-native-negative-controls:
+    name: platform-native-negative-controls / macos-xpc-sandbox
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prove XPC message identity and inherited App Sandbox denials
+        run: bash packaging/tests/macos-live-xpc-sandbox.sh
+      - name: Confirm exact launchd test resource cleanup
+        if: always()
+        run: |
+          if launchctl print "gui/$(id -u)" 2>/dev/null | grep -Fq one.arcanada.sec0030.; then
+            printf '%s\n' 'stale SEC-0030 launchd resource' >&2
+            exit 1
+          fi
+          if launchctl print "user/$(id -u)" 2>/dev/null | grep -Fq one.arcanada.sec0030.; then
+            printf '%s\n' 'stale SEC-0030 launchd resource' >&2
+            exit 1
+          fi

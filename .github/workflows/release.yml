@@ -18,7 +18,9 @@ permissions:
 jobs:
   preflight:
     name: Protected tag preflight
-    runs-on: ubuntu-24.04
+    # Our own runners only (operator order 2026-11-17). Tag pushes come from this repository, never
+    # from a fork, so no fork guard is needed here.
+    runs-on: [self-hosted, Linux, X64, arcana-devs]
     steps:
       - name: Check out full tagged history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,11 +88,13 @@ jobs:
       matrix:
         include:
           - platform: linux-x86_64
-            os: ubuntu-24.04
+            os: [self-hosted, Linux, X64, arcana-devs]
             target: x86_64-unknown-linux-gnu
             package_dir: linux
           - platform: macos-arm64
-            os: macos-15
+            # No self-hosted macOS runner exists yet (see macos-native.yml); preflight already fails
+            # without the macOS contexts, so this leg is never reached until one is registered.
+            os: [self-hosted, macOS, ARM64]
             target: aarch64-apple-darwin
             package_dir: macos
     runs-on: ${{ matrix.os }}
@@ -160,7 +164,7 @@ jobs:
   sign-attest-release:
     name: Sign, attest, and stage release
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, arcana-devs]
     environment: sec0030-protected-release
     permissions:
       contents: write
