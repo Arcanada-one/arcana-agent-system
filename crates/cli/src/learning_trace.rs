@@ -624,7 +624,7 @@ fn file_stamp(trace_id: &str) -> String {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use arcana_core::agent_loop::TerminalReason;
     use arcana_core::contract::{verify, ContractDocument};
@@ -799,7 +799,7 @@ mod tests {
 
     /// SYNTHETIC strict-profile contract: a member-only body (no other body
     /// member is validated) and an object manifest, for the reader fields only.
-    fn strict_binding() -> ContractBinding {
+    pub(crate) fn strict_binding() -> ContractBinding {
         use arcana_core::contract::{verify_with, CanonicalBlock, ReaderMode, STRICT_PROFILE};
         let bytes = format!(
             "{{\"tools\":{{\"allow\":[\"read\"],\"profile\":\"{STRICT_PROFILE}\"}}}}{{\"revisions\":[]}}"

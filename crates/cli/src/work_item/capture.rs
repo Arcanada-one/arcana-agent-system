@@ -481,6 +481,40 @@ mod tests {
         (summary, receipt, binding)
     }
 
+    #[test]
+    fn a_strict_binding_is_named_in_the_receipt() {
+        use arcana_core::contract::STRICT_PROFILE;
+        let root = TempDir::new().unwrap();
+        let (summary, legacy, _) = fixture(root.path(), Some("done"));
+        assert_eq!(legacy.contract.reader_route, "legacy");
+        assert_eq!(legacy.contract.recognised_profile, None);
+        let strict = crate::learning_trace::tests::strict_binding();
+        let receipt = crate::receipt::build(
+            "task-1",
+            &strict,
+            &FileContractSource::new(root.path().join("contract-fixture.json")),
+            root.path(),
+            &summary,
+            &crate::models::resolve(Some("scripted-model")),
+            "capture unit test".into(),
+            "2026-01-01T00:00:00Z".into(),
+            &[],
+        );
+        assert_eq!(receipt.contract.reader_route, "strict");
+        assert_eq!(
+            receipt.contract.recognised_profile.as_deref(),
+            Some(STRICT_PROFILE)
+        );
+        assert_eq!(
+            receipt.contract.reader_capability,
+            strict.reader_capability()
+        );
+        assert!(receipt
+            .contract
+            .reader_capability
+            .contains(&format!("strict:{STRICT_PROFILE}")));
+    }
+
     fn trace_for(
         capture: &Capture,
         root: &Path,
