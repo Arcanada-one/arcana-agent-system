@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `arcana-core` no longer depends on `tracing-appender`, which no code used
+  since it was added in May 2026. Seven packages leave `Cargo.lock`,
+  among them `tracing-subscriber` and `crossbeam-channel`.
 - The default (legacy) contract route takes the tool allowlist only from the
   digested bytes. A `tools` member present only in the envelope, an envelope
   that disagrees with the body, a malformed `tools.allow`, or envelope `tools`
