@@ -17,7 +17,10 @@ arcana-execution-boundary = { workspace = true }
 # there is no cycle.
 arcana-skills = { workspace = true }
 async-trait = "0.1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+# `http2` is named here: until 2026-12-12 it reached the binary only as a side
+# effect of `jsonschema` default features in arcana-tools, and connectors
+# negotiate HTTP/2 with the services that offer it.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "http2"] }
 secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

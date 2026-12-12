@@ -83,6 +83,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hardening: tool input schemas can no longer pull a `$ref` from a file or
+  URL outside the schema. `arcana-core` asks `jsonschema` for no default
+  features, but `arcana-tools` named it with the defaults as a normal
+  dependency, although only its tests use it. Cargo feature unification
+  therefore built the `resolve-file` and `resolve-http` retrievers into the
+  `arcana` binary. No schema in this repository holds a `$ref`, and every
+  `input_schema` is a literal in the code, so nothing reached them. The
+  dependency is now test-only in `arcana-tools`, without default features. The
+  new test `crates/core/tests/schema_refs_stay_local.rs` proves the file
+  retriever is gone; it fails on the previous main. The HTTP retriever's
+  removal is shown by the feature tree, not by a fetch attempt.
+  `arcana-connectors` now names reqwest's `http2` feature, which had reached
+  the binary only through those `jsonschema` defaults, so the HTTP stack
+  stays the same.
 - Default sandbox homes are per account: `/tmp/arcana-runtime-<uid>/{bash,coworker,supervisor}`
   instead of one `/tmp/arcana-runtime` for every user. The first account to run claimed it `0700` and
   every other account on the host then failed with "inspect sandbox home: Permission denied"
