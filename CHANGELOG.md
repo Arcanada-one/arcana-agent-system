@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `arcana-core` uses `base64` 0.23 (was 0.22), the version `rmcp` already
+  built into the binary. Contract decoding still uses the scalar standard
+  engine; only the text of the invalid-last-symbol error changes upstream.
 - `arcana-core` no longer depends on `tracing-appender`, which no code used
   since it was added in May 2026. Seven packages leave `Cargo.lock`,
   among them `tracing-subscriber` and `crossbeam-channel`.
