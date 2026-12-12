@@ -6,7 +6,7 @@
 
 ## Reporting
 
-Report vulnerabilities to **security@arcanada.one** (forwarded to `paxbeach@gmail.com`). Public GitHub issues for security topics will be closed and asked to redirect to email.
+Report vulnerabilities to **security@arcanada.ai** (forwarded to `paxbeach@gmail.com`). Public GitHub issues for security topics will be closed and asked to redirect to email.
 
 ## Supported Versions
 
