@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `arcana-core` and `arcana-tools` validate tool arguments with `jsonschema`
+  0.60.2 (was 0.53). The API ARAS calls is unchanged. Upstream fixes now in
+  effect include `not` and `patternProperties` no longer accepting values when
+  a regex match cannot finish, and no stack overflow on long `$ref` chains.
 - `arcana-core` uses `base64` 0.23 (was 0.22), the version `rmcp` already
   built into the binary. Contract decoding still uses the scalar standard
   engine; only the text of the invalid-last-symbol error changes upstream.
