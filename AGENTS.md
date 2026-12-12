@@ -49,7 +49,8 @@
   - `directories` — XDG paths
 - **Security floor (stack `rust_cargo`):**
   - `cargo audit --deny warnings`
-  - `cargo-deny check advisories licenses`
+  - `cargo-deny check advisories licenses` (shared security-audit job)
+  - `cargo-deny check bans sources` (lint-test job in `ci.yml`)
 - **AAL declaration:** `current_aal: L1` (skeleton stage), `target_aal: L3` (interactive CLI agent with hard cost circuit breakers + tool scoping). Path: L1 → L2 (Phase 1 MVP) → L3 (Phase 2 ecosystem integration).
 
 ## Build Commands

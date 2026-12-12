@@ -69,6 +69,22 @@ jobs:
         # A2-361. `.env.example` is the env source graph admission's `v-config-schema` reads; this
         # also resolves reads through a `const` name, which that verifier does not.
         run: dev-tools/check-env-declared.py
+      - name: cargo deny bans and sources
+        # The shared security-audit job runs only `cargo deny check advisories licenses`,
+        # so the [bans] and [sources] policy in deny.toml (wildcards, unknown
+        # registries and git sources) was enforced only on a developer machine.
+        # Pinned release binary, checked against the sha256 published with it.
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/cargo-deny"
+          mkdir -p "$tools"
+          curl -sSfL --retry 2 -o "$tools/cargo-deny.tar.gz" \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz
+          printf '%s  %s\n' 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f \
+            "$tools/cargo-deny.tar.gz" | sha256sum --check --strict
+          tar -xzf "$tools/cargo-deny.tar.gz" -C "$tools" --strip-components=1 \
+            cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
+          "$tools/cargo-deny" --locked check bans sources
       - name: Provision pinned bats and shellcheck (no sudo on our runners)
         run: |
           set -euo pipefail
