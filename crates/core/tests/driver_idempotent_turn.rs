@@ -468,7 +468,7 @@ async fn a_turn_the_upstream_is_still_computing_is_waited_out_not_abandoned() {
 async fn the_in_flight_wait_stops_at_the_upstream_budget_and_says_so() {
     // Never settles: past any honest bound on how long this request may run.
     let connector =
-        CutThenStillComputing::new(Duration::from_secs(10 * 60), Some(Duration::from_secs(110)));
+        CutThenStillComputing::new(Duration::from_mins(10), Some(Duration::from_secs(110)));
     let out = drive(&connector, waiting_config()).await;
 
     assert_eq!(out.reason, TerminalReason::ConnectorFatal);

@@ -36,7 +36,7 @@ const SCOPES: &str = "openid profile email offline_access";
 
 /// Absolute ceiling on polling, independent of the provider's `expires_in`, so
 /// a provider that reports an absurd lifetime cannot hang the CLI forever.
-const MAX_POLL: Duration = Duration::from_secs(15 * 60);
+const MAX_POLL: Duration = Duration::from_mins(15);
 
 /// Fallback poll interval when the provider omits one (RFC 8628 §3.2).
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);

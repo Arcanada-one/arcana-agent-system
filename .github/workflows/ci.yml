@@ -85,6 +85,20 @@ jobs:
           tar -xzf "$tools/cargo-deny.tar.gz" -C "$tools" --strip-components=1 \
             cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
           "$tools/cargo-deny" --locked check bans sources
+      - name: the declared rust-version builds the workspace
+        # `rust-version` said 1.88 while the lock needed newer (rustyline 18 does not
+        # build on 1.88; sysinfo 0.39 declares 1.95), because nothing built with it.
+        # check-msrv.py compares every locked dependency for every target (sysinfo is
+        # macOS-only, so this Linux build cannot see it); the build catches a dependency
+        # that needs a newer compiler without declaring it. `+$msrv` is required:
+        # rust-toolchain.toml selects stable.
+        run: |
+          set -euo pipefail
+          dev-tools/check-msrv.py
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal --no-self-update
+          cargo "+$msrv" check --workspace --all-targets --locked
       - name: Provision pinned bats and shellcheck (no sudo on our runners)
         run: |
           set -euo pipefail

@@ -498,7 +498,7 @@ async fn a_budget_outside_the_upstream_range_is_refused_before_any_request() {
     let err = ModelConnectorClient::with_request_timeout(
         base,
         arcana_connectors::model_connector::ApiKey::new("mc-test"),
-        std::time::Duration::from_secs(900),
+        std::time::Duration::from_mins(15),
     )
     .expect_err("900s is above the 600s the upstream accepts");
     assert!(

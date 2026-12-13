@@ -74,7 +74,7 @@ attestation failure makes the release untrusted — do not extract it.
 
 ### From source
 
-Requires Rust `1.88+`:
+Requires Rust `1.95+`:
 
 ```bash
 cargo install --locked --path crates/cli

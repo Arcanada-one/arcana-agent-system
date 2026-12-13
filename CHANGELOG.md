@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The minimum supported Rust version is now 1.95 (was declared 1.88). The
+  declaration was not true: `rustyline` 18.0.1 does not build on 1.88 (it uses
+  the then-unstable `file_lock` API), and `sysinfo` 0.39.6, which the credential
+  broker uses on macOS, declares 1.95, so cargo refuses older compilers for that
+  target. Linux builds of 1.92 to 1.94 were measured to work but are no longer
+  accepted by cargo; 1.89 to 1.91 were not measured. CI now checks the declared
+  version against every locked dependency and builds the workspace with it.
 - `arcana-core` and `arcana-tools` validate tool arguments with `jsonschema`
   0.60.2 (was 0.53). The API ARAS calls is unchanged. Upstream fixes now in
   effect include `not` and `patternProperties` no longer accepting values when

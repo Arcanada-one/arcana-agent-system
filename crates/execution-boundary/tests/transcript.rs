@@ -23,7 +23,7 @@ fn writer(root: &std::path::Path, max_files: usize) -> TranscriptWriter {
         directory: root.to_path_buf(),
         sentinels: vec![SENTINEL.to_vec()],
         max_files,
-        max_age: Duration::from_secs(24 * 60 * 60),
+        max_age: Duration::from_hours(24),
         max_bytes: 1024 * 1024,
     })
     .expect("writer")

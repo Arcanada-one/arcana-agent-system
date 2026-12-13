@@ -35,7 +35,7 @@
 
 ## Tech Stack
 
-- **Language:** Rust (stable, MSRV `1.88`).
+- **Language:** Rust (stable, MSRV `1.95`, checked in CI by `dev-tools/check-msrv.py` and a build with that toolchain).
 - **Build:** Cargo workspace. Members: `crates/cli`, `crates/core`.
 - **Binary name:** `arcana` (declared via `[[bin]] name = "arcana"` в `crates/cli/Cargo.toml`).
 - **Planned dependencies** (Phase 1 ratification):
