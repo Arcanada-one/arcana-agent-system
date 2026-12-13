@@ -2336,7 +2336,12 @@ No other markup is executed, whatever your training says. \
     /// Budget still available to the next connector request. The tracker uses
     /// integer micro-USD, so repeated requests cannot receive a fresh copy of
     /// the original allowance.
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "u64 -> f64 is exact below 2^53 micro-USD (about $9.0e9), and one \
+                  division then rounds correctly; splitting into dollars and \
+                  remainder would round twice"
+    )]
     fn remaining_cost_budget(&self) -> Option<f64> {
         self.config.max_cost_usd.map(|cap| {
             let spent = self.cost.snapshot().total_cost_usd_micros as f64 / 1_000_000.0;
