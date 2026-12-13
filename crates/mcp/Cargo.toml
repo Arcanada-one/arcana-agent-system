@@ -1,6 +1,11 @@
 [package]
 name = "arcana-mcp"
 version.workspace = true
+# The only crate not on the workspace edition (2021): it was created on 2024
+# (#24, ARAS-0037) and its code relies on that edition, e.g. `Future` from the
+# 2024 prelude in src/server.rs. Moving it to 2021, or the workspace to 2024,
+# also changes rules that compile silently (tail-expression temporary drop
+# order, `impl Trait` capture), so it is its own change, not a cleanup.
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
