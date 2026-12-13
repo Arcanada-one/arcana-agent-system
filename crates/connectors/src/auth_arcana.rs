@@ -68,9 +68,16 @@ impl ClientCredentialsConfig {
     /// Resolve the fixed KB-reader token profile and credential file from the
     /// process environment.
     ///
+    /// `ARCANA_AUTH_TOKEN_URL` cannot move the endpoint: unset or blank means
+    /// `https://auth.arcanada.ai/oidc/token`, and any other value must parse to
+    /// that same URL.
+    /// A different value is an error rather than ignored, so a misconfigured
+    /// deployment fails closed and visibly.
+    ///
     /// # Errors
-    /// Returns [`AuthTokenError::Configuration`] when the token URL or
-    /// credential path is missing or malformed.
+    /// Returns [`AuthTokenError::Configuration`] when the token URL is
+    /// malformed or is not that URL, or when neither
+    /// `ARCANA_KB_CLIENT_SECRET_FILE` nor `CREDENTIALS_DIRECTORY` is set.
     pub fn from_env() -> Result<Self, AuthTokenError> {
         let token_url = std::env::var("ARCANA_AUTH_TOKEN_URL")
             .ok()
