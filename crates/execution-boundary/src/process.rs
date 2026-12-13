@@ -51,7 +51,7 @@ pub const SAFE_SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// account was claimed `0700` by whichever user ran first, after which every
 /// other account on the host failed with "inspect sandbox home: Permission
 /// denied" (measured on arcana-devs 2026-12-11: the `ci-runner` account after a
-/// `dev` run). [`prepare_home`] still refuses a parent owned by another
+/// `dev` run). `prepare_home` still refuses a parent owned by another
 /// account, so a pre-created path fails closed instead of being used.
 #[must_use]
 pub fn default_runtime_home(component: &str) -> std::path::PathBuf {

@@ -9,7 +9,7 @@
 //! the cascade re-fetches rather than serving stale bytes. The `content_hash` is
 //! used here purely as a cache/staleness discriminator, never as a trust anchor.
 //!
-//! The key also carries a `range_key` (the escalation [`FetchRange`] discriminant)
+//! The key also carries a `range_key` (the escalation [`FetchRange`](crate::kb::cascade::FetchRange) discriminant)
 //! so a later different-range escalation for the same source+hash does not get
 //! served the first range's body/answer-offset.
 

@@ -86,10 +86,10 @@ const MAX_EDGE_RETRY_PAUSE: Duration = Duration::from_secs(30);
 /// A per-pause cap bounds one wait; this bounds the sum, which is what an
 /// unattended run's operator cares about. It binds hardest where the per-pause
 /// cap cannot reach: an upstream-named `retryAfter` is honoured up to
-/// [`MAX_RETRY_AFTER`] (60 s) each, so two exhaust this budget.
+/// `MAX_RETRY_AFTER` (60 s) each, so two exhaust this budget.
 ///
 /// The default gateway schedule does NOT reach it: 2 + 4 + 8 + 16 + 30 = 60 s
-/// nominal, and jitter only shortens a pause (see [`edge_backoff_pause`]). The
+/// nominal, and jitter only shortens a pause (see `edge_backoff_pause`). The
 /// budget is the backstop for schedules this file does not control.
 pub const DEFAULT_CONNECTOR_RETRY_PAUSE_BUDGET: Duration = Duration::from_secs(120);
 
@@ -214,7 +214,7 @@ pub enum ContinueReason {
     /// The reply ran out of output tokens part-way through a `tool_call`
     /// block. Nothing was executed and the fragment was discarded; the turn is
     /// re-dispatched once with an instruction to do the work in smaller
-    /// pieces, bounded by [`TRUNCATION_RETRY_LIMIT`] and paid for out of the
+    /// pieces, bounded by `TRUNCATION_RETRY_LIMIT` and paid for out of the
     /// same `--max-turns` and cost budget as any other attempt.
     ///
     /// The variant was reserved for a streaming connector that could resume
@@ -332,7 +332,7 @@ pub const KEEP_RECENT_ENTRIES: usize = 6;
 
 /// Whether a cascade denial at `layer` is handed back to the model.
 ///
-/// See [`RECOVERABLE_DENIAL_LAYERS`] for the per-layer justification. Unknown
+/// See `RECOVERABLE_DENIAL_LAYERS` for the per-layer justification. Unknown
 /// layers are terminal.
 #[must_use]
 pub fn denial_is_recoverable(layer: &str) -> bool {

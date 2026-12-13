@@ -13,7 +13,7 @@
 //! [`SkillStore::load`] (the `trust_class` fence and the blake3 keystone both
 //! run *before* parse — a `ScrutatorStore` admits only a `skill`-class document
 //! in the skills namespace, then verifies its bytes against the config-pinned
-//! blake3); the last three live in [`SkillInterpreter::execute`]. The
+//! blake3); the last three live in `SkillInterpreter::execute`. The
 //! interpreter opens no audit sink and no dispatch path of its own: the executor
 //! is the sole execution authority and the single Blake3 `AuditLog` owner.
 
@@ -193,7 +193,7 @@ impl SkillInterpreter {
     /// Resolve `pin` through `store`, then execute the validated plan.
     ///
     /// The store enforces the hash keystone (before parse) and schema
-    /// validation; [`Self::execute`] enforces the maturity, tool-ceiling, and
+    /// validation; `Self::execute` enforces the maturity, tool-ceiling, and
     /// model-allowlist gates before running any stage.
     ///
     /// # Errors

@@ -89,7 +89,7 @@ impl IdempotencyKey {
     ///
     /// Total by construction. A uuid renders as hex and a turn index as
     /// decimal digits, so no input can produce a byte outside the printable
-    /// ASCII the server accepts, and [`MAX_MINTED_KEY_BYTES`] is checked
+    /// ASCII the server accepts, and `MAX_MINTED_KEY_BYTES` is checked
     /// against the server's ceiling at compile time. There is deliberately no
     /// fallible constructor beside it: a `Result` here would invite an
     /// `unwrap_or(None)` at the call site, and a dropped key means believing

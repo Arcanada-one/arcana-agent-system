@@ -133,7 +133,7 @@ impl ModelConnectorClient {
     /// Build a client from the `ARCANA_MC_TOKEN` env var and the default base
     /// `URL`.
     ///
-    /// A non-empty [`ENV_BASE_URL`] is accepted only when it is exactly the
+    /// A non-empty `ENV_BASE_URL` is accepted only when it is exactly the
     /// canonical production origin. Loopback replay belongs exclusively to
     /// [`Self::try_from_probe_env`].
     ///
@@ -149,7 +149,7 @@ impl ModelConnectorClient {
     /// Build the production client with an explicit per-attempt budget.
     ///
     /// `request_timeout` is the operator's flag; `None` falls back to
-    /// [`ENV_REQUEST_TIMEOUT`] and then to [`DEFAULT_REQUEST_TIMEOUT`].
+    /// `ENV_REQUEST_TIMEOUT` and then to `DEFAULT_REQUEST_TIMEOUT`.
     ///
     /// # Errors
     /// Returns the same credential and URL errors as [`Self::try_from_env`],
@@ -213,7 +213,7 @@ impl ModelConnectorClient {
     /// Two numbers come out of the one the operator chose. The budget itself
     /// travels on the wire as `ExecuteRequest.timeout`, telling Model
     /// Connector how long the model may take. The HTTP client waits
-    /// [`http_wait`] — that budget plus what the server may spend around it
+    /// `http_wait` — that budget plus what the server may spend around it
     /// (queue, its own second attempt, backoff), because a client that gives
     /// up first turns a turn the server is still working on into a dead run,
     /// which is the whole defect this constructor exists for.
@@ -470,7 +470,7 @@ fn describe_reqwest(err: &reqwest::Error, connect: Duration, request: Duration) 
 impl ModelConnector for ModelConnectorClient {
     /// The agent loop's bound on waiting for an answer already paid for
     /// (A2-241), and the same number this client will itself wait for one
-    /// dispatch: [`http_wait`] — the per-attempt `timeout` we send, times the
+    /// dispatch: `http_wait` — the per-attempt `timeout` we send, times the
     /// server's own attempts, plus its queue slack and backoff.
     ///
     /// Not `request_timeout` alone. That is one attempt, and Model Connector

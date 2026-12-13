@@ -5,8 +5,8 @@
 //! result onto cascade vocabulary:
 //!
 //! * `HookResult::Continue` (passthrough) → [`LayerDecision::Defer`].
-//! * `HookResult::ReplaceInput(v)` → [`LayerDecision::ReplaceInput(v)`].
-//! * `HookResult::StopExecution(reason)` → [`LayerDecision::Deny(reason)`].
+//! * `HookResult::ReplaceInput(v)` → [`LayerDecision::ReplaceInput(v)`](LayerDecision::ReplaceInput).
+//! * `HookResult::StopExecution(reason)` → [`LayerDecision::Deny(reason)`](LayerDecision::Deny).
 //! * `HookResult::InjectContext` (pre-phase misuse) → `Deny` plus a
 //!   `tracing::warn!` audit line; `HookChain` itself rejects this variant
 //!   in pre-tool, so the bridge only sees it on internal-error paths.
