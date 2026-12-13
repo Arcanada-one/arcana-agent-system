@@ -238,7 +238,7 @@ fn parse_iso_date(value: &str, flag: &str) -> Result<i64, String> {
 /// Resolve the window to send, from whatever the user supplied.
 ///
 /// `today` is a parameter rather than read from the clock so the defaults are
-/// testable; callers pass [`today_utc_days`].
+/// testable; callers pass `today_utc_days`.
 ///
 /// # Errors
 /// Returns a message ready to print when a date is malformed, the window runs

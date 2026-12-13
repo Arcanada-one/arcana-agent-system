@@ -14,11 +14,11 @@
 //!
 //! 1. [`DestructiveCommandFloor`] — evaluated FIRST, answers `Deny` or
 //!    `Defer` only, and owns the closed refused-command list.
-//! 2. [`WorkspaceBoundary`] — evaluated BEFORE [`RuleLayer`], answers `Deny`
+//! 2. [`WorkspaceBoundary`] — evaluated BEFORE [`RuleLayer`](arcana_core::permission::RuleLayer), answers `Deny`
 //!    or `Defer` only, and owns workspace confinement. A boundary refusal
 //!    cannot be overridden downstream, because the cascade short-circuits on
 //!    the first concrete answer.
-//! 3. [`RuleLayer`] — the operator's own `permissions.toml`, unchanged.
+//! 3. [`RuleLayer`](arcana_core::permission::RuleLayer) — the operator's own `permissions.toml`, unchanged.
 //! 4. [`WorkspaceAutoAllow`] — evaluated AFTER the rules, answers `Allow` or
 //!    `Defer`. A tool this policy does not recognise defers to the cascade
 //!    tail, which is fail-closed.
@@ -676,7 +676,7 @@ fn contains_phrase(segment: &[String], phrase: &[&str]) -> bool {
 /// ## Why it is generated rather than written
 ///
 /// Every word comes from the same constants the floor evaluates, so a command
-/// added to [`REFUSED_COMMANDS`] or [`REFUSED_PHRASES`] cannot be refused
+/// added to `REFUSED_COMMANDS` or `REFUSED_PHRASES` cannot be refused
 /// silently: it appears in the next prompt without anybody remembering to
 /// edit prose. `crates/cli/tests/run_destructive_floor_prompt.rs` pins both
 /// halves — that the prompt names every entry, and that what it STATES about
@@ -786,7 +786,7 @@ pub fn refused_command_phrases() -> Vec<String> {
 ///
 /// So the loss A2-240d took is real and is fixed at the other end: a command
 /// that mutates nothing must not REACH the floor. That is a defect in the
-/// list, and the list is where [`GIT_STASH_READ_ONLY`] fixes it — narrowing a
+/// list, and the list is where `GIT_STASH_READ_ONLY` fixes it — narrowing a
 /// rule that named a git command rather than a git effect. The prompt
 /// ([`destructive_floor_disclosure`]) is the other half: the model is told the
 /// rule before it acts, which prevents the loss without ever answering a

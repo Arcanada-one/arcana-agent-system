@@ -1,8 +1,8 @@
 //! `arcana` with no subcommand — the interactive REPL.
 //!
 //! This module owns the *interaction* only. The agent loop it drives is the
-//! existing one: it builds a single [`Session`](crate::demo::Session) — the
-//! same composition `arcana demo` uses (real [`Driver`], multi-model
+//! existing one: it builds a single [`Session`] — the
+//! same composition `arcana demo` uses (real [`Driver`](arcana_core::agent_loop::Driver), multi-model
 //! `ModelPolicy`, fused `CapabilityExecutor` owning the tool dispatcher,
 //! permission cascade and audit log) — and runs one task per line against it.
 //! **No second agent-loop driver is introduced here**; that was the explicit

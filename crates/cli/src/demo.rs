@@ -1,9 +1,9 @@
 //! `arcana demo` — the Phase-C vertical-prototype composition root.
 //!
 //! Assembles the SAME real capability core the `DoD` integration test uses —
-//! the [`Driver`](arcana_core::agent_loop::Driver), the multi-model
-//! [`ModelPolicy`](arcana_core::dispatch::ModelPolicy), and the
-//! fused [`CapabilityExecutor`](arcana_core::execution::CapabilityExecutor)
+//! the [`Driver`], the multi-model
+//! [`ModelPolicy`], and the
+//! fused [`CapabilityExecutor`]
 //! that owns the `ToolDispatcher`, the `PermissionCascade`, an empty
 //! post-cascade `HookChain`, and the `AuditLog` (audit is a field of the fused
 //! authorize→audit→execute transaction — single audit by construction) — and
@@ -16,15 +16,15 @@
 //! `Tool`/`ModelConnector` impls only in `arcana-core` / `arcana-connectors`
 //! `src`):
 //!
-//! - [`DemoConnector`] — a canned, offline [`ModelConnector`] that replays two
+//! - `DemoConnector` — a canned, offline [`ModelConnector`] that replays two
 //!   fixed turns so the default demo path is deterministic and needs no network
 //!   or `ARCANA_MC_TOKEN`. It is NOT a capability-core connector and does not
 //!   reimplement `arcana-connectors`.
-//! - [`DemoEchoTool`] — a minimal real [`Tool`] (the core `EchoTool` lives in
+//! - `DemoEchoTool` — a minimal real [`Tool`] (the core `EchoTool` lives in
 //!   `crates/core/tests/` and is unreachable from `src`), so a genuine tool
 //!   dispatch occurs through the real `ToolDispatcher` in the demo.
 //!
-//! The optional `--live` path swaps [`DemoConnector`] for the real
+//! The optional `--live` path swaps `DemoConnector` for the real
 //! [`ModelConnectorClient`](arcana_connectors::ModelConnectorClient) when
 //! `ARCANA_MC_TOKEN` is present, and falls back to the offline path otherwise.
 
@@ -327,7 +327,7 @@ fn interactive_cascade() -> PermissionCascade {
 
 /// The composed capability core: connector, fused executor, and cost tracker.
 ///
-/// Extracted from [`run_demo_async`] so the interactive REPL drives the SAME
+/// Extracted from `run_demo_async` so the interactive REPL drives the SAME
 /// assembly instead of standing up a second one. The REPL builds this once and
 /// then runs many tasks against it — which is the whole reason the composition
 /// is separated from the per-task [`Driver`], since `Driver` borrows its

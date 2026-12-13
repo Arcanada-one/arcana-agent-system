@@ -6,7 +6,7 @@
 //! executor-owned non-audit hooks and final schema revalidation.
 //!
 //! 1. [`SchemaLayer`] validates payloads against the tools registered in a
-//!    fresh [`ToolDispatcher`] (only the [`WhoamiProbe`] smoke tool exists
+//!    fresh [`ToolDispatcher`] (only the `WhoamiProbe` smoke tool exists
 //!    in this build — real tool registration is a separate concern).
 //! 2. A mandatory [`AuditLog`] owned by [`Bootstrap`] records the standalone
 //!    decision probe without entering the capability execution boundary.

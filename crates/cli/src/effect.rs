@@ -117,7 +117,7 @@ pub struct TreeSnapshot {
     pub digest: String,
     /// Relative path → `sha256` of that file's bytes (or of its link target).
     files: BTreeMap<String, String>,
-    /// `false` when the walk hit [`MAX_FILES`] or could not read a directory.
+    /// `false` when the walk hit `MAX_FILES` or could not read a directory.
     /// Then the digest covers part of the tree and must not be compared.
     pub complete: bool,
 }
@@ -186,7 +186,7 @@ pub struct Effect {
     /// as either of the other two.
     pub tree_changed: Option<bool>,
     /// Files added, removed or rewritten, in path order, at most
-    /// [`MAX_CHANGED_LISTED`] of them.
+    /// `MAX_CHANGED_LISTED` of them.
     pub changed_paths: Vec<String>,
     /// How many files changed in total, listed or not.
     pub changed_count: usize,

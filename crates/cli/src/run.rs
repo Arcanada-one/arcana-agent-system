@@ -8,8 +8,8 @@
 //!
 //! ## What it composes
 //!
-//! * The SAME [`Session`](crate::demo::Session) the REPL and `demo` use — the
-//!   real [`Driver`], the fused [`CapabilityExecutor`], one append-only audit
+//! * The SAME [`Session`] the REPL and `demo` use — the
+//!   real [`Driver`](arcana_core::agent_loop::Driver), the fused [`CapabilityExecutor`], one append-only audit
 //!   log. No second agent-loop driver exists in this binary and none is added
 //!   here.
 //! * The real built-in tools (`read`, `write`, `edit`, `grep`, `bash`), each
@@ -298,7 +298,7 @@ async fn run_async(request: &RunRequest) -> i32 {
 
 /// Run one headless task and hand back what the driver measured.
 ///
-/// Separate from [`run_async`] because a contract-bound run needs the
+/// Separate from `run_async` because a contract-bound run needs the
 /// [`RunOutput`] itself — the receipt is built from it — and must not have to
 /// reconstruct it from an exit code and the marker line.
 ///
