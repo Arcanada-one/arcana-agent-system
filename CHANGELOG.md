@@ -88,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the module's narrative comments were cut to the reasons the code relies
   on. No behaviour change.
 
+### Removed
+
+- `arcana-core` no longer exports `skeleton_marker()`, a placeholder left from
+  the initial scaffold. Nothing in this workspace calls it, and `arcana-core`
+  is not published to crates.io.
+
 ### Fixed
 
 - Hardening: tool input schemas can no longer pull a `$ref` from a file or
