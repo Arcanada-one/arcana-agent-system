@@ -63,6 +63,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read-only runs receive assessment instructions in both the work-item brief
   and driver prompt. Artifact-producing runs retain their file-delivery
   instructions; tool capabilities and effect verdicts keep their existing rules.
+- Dependencies: `reqwest` 0.13.1 -> 0.13.5. 0.13.4 strips sensitive headers
+  when a redirect changes scheme, and 0.13.5 stops sending the wrong
+  proxy credentials when several proxies match a URL. `arcana-tools` no longer
+  asks for reqwest's `webpki-roots` feature, which reqwest 0.13.1 never used
+  and 0.13.2+ no longer has. That request was what held the whole workspace at
+  0.13.1. TLS roots are unchanged; they still come from the platform verifier.
 - Dependencies: `rustix` 1.1.4 -> 1.1.6 (RUSTSEC-2026-0486, unsound xattr functions)
   and `quinn-udp` 0.5.14 -> 0.5.16 (RUSTSEC-2026-0538, receive loop could spin after a
   truncated datagram); lockfile only. Internal: the execution-boundary scanner's
