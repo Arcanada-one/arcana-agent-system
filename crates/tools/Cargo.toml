@@ -27,7 +27,7 @@ url = "2"
 # Test-only: the tests compile every tool schema. Without default features, so
 # no file or HTTP `$ref` retriever reaches the binary through feature
 # unification (crates/core/tests/schema_refs_stay_local.rs).
-jsonschema = { version = "0.60", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
 secrecy = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
 wiremock = "0.6"

@@ -63,6 +63,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read-only runs receive assessment instructions in both the work-item brief
   and driver prompt. Artifact-producing runs retain their file-delivery
   instructions; tool capabilities and effect verdicts keep their existing rules.
+- Dependencies: `jsonschema` 0.60 -> 0.66, still without default features, so
+  no file or HTTP `$ref` retriever is built in. The upstream fixes we take:
+  - a memory leak with `$ref` cycles under `unevaluatedProperties`;
+  - exponential build or validation time with shared `$ref` targets;
+  - stack overflows on long `$ref` chains.
+  The five `num-*` crates leave the lockfile. A new duplicate, `fancy-regex`
+  0.19 next to 0.21, comes from `tiktoken-rs` 0.12.1, which is the latest.
 - Dependencies: `reqwest` 0.13.1 -> 0.13.5. 0.13.4 strips sensitive headers
   when a redirect changes scheme, and 0.13.5 stops sending the wrong
   proxy credentials when several proxies match a URL. `arcana-tools` no longer
