@@ -19,6 +19,7 @@ pub mod model_connector;
 pub mod muneral;
 pub mod ops_bot;
 pub mod scrutator;
+pub mod task_run_authority;
 
 pub use contract_source::{ArganaContractClient, ContractSource, FileContractSource};
 pub use coworker::CoworkerClient;
@@ -26,3 +27,4 @@ pub use model_connector::{ApiKey, ModelConnectorClient};
 pub use muneral::{MuneralClient, WorkItem};
 pub use ops_bot::OpsBotClient;
 pub use scrutator::{skill_store_from_env, ScrutatorClient, SkillStoreInitError};
+pub use task_run_authority::TaskRunAuthorityClient;

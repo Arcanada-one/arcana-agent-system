@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `arcana_connectors::task_run_authority::TaskRunAuthorityClient`, an HTTP
+  `ContractAuthorityProvider` for Auth Arcana's task-run authority
+  verification route (`POST /api/v1/task-run/authority/verify`).
+  - It sends the run's instrument and what the run expects, then maps the
+    five refusal codes one to one onto `AuthorityRefusal`.
+  - It fails closed to `CONTRACT_AUTHORITY_UNAVAILABLE` on every other answer:
+    any 5xx, an unknown code or foreign error body, a redirect, a non-200
+    success, a malformed, incomplete or oversized 200 body, a wrong admission
+    boundary, a timeout, or a transport failure.
+  - Every proof it returns is still qualified by `admit_then`.
+  - The instrument is a `SecretString` and never enters `Debug` output, logs
+    or errors.
+  - It is not wired into `arcana work-item run` yet: the run keeps the
+    fail-closed `UnavailableContractAuthority`.
 - `arcana run --work-item <ID> --contract-profile arcanada-kc2-tools/v1` reads
   the contract with a member-only strict reader for the `arcanada-kc2-tools/v1`
   tools profile, conformant with the Knowledge Contract reference reader (its
