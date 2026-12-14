@@ -20,6 +20,7 @@ pub mod muneral;
 pub mod ops_bot;
 pub mod scrutator;
 pub mod task_run_authority;
+pub mod task_run_authority_config;
 
 pub use contract_source::{ArganaContractClient, ContractSource, FileContractSource};
 pub use coworker::CoworkerClient;

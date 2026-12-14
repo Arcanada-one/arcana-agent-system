@@ -43,9 +43,10 @@
 //!   [`arcana_core::contract_authority::UnavailableContractAuthority`].
 //!   This client replaces it only once the verification route is live and one
 //!   real verify call has passed, in a separate change.
-//! - That change also has to settle three things the run does not supply
-//!   today: where it obtains its instrument, the authenticated subject, and
-//!   the trust configuration.
+//! - The instrument, the authenticated subject and the trust configuration
+//!   come from one protected composition-root file, loaded by
+//!   [`crate::task_run_authority_config::load`]. How the run locates that
+//!   file is part of the same later change.
 
 use std::fmt;
 use std::time::Duration;

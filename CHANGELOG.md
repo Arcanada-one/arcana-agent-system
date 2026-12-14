@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `arcana_connectors::task_run_authority_config::load`, the composition-root
+  loader for `TaskRunAuthorityClient`. It reads one protected JSON file that
+  pins `root`, `issuer`, `audience`, `verifier_pin`, `subject_id` and
+  `instrument_file`, then reads the instrument that file names.
+  - Both files pass the shared credential-file policy: a regular
+    non-symlink file owned by the running user, with no group or other access.
+  - Unknown fields are refused, as are missing or empty ones, and there are
+    no defaults.
+  - The issuer is kept verbatim, and the instrument path must be absolute.
+  - Errors name neither a path nor a value.
+  - It is not wired into `arcana work-item run` yet.
 - `arcana_connectors::task_run_authority::TaskRunAuthorityClient`, an HTTP
   `ContractAuthorityProvider` for Auth Arcana's task-run authority
   verification route (`POST /api/v1/task-run/authority/verify`).
