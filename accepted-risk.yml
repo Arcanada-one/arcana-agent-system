@@ -23,17 +23,21 @@
 # for a dependency this workspace does not have. If `rsa` ever enters the graph,
 # `cargo audit` should say so and the risk should be judged against its actual
 # use at that time — which is exactly what an empty register preserves.
+#
+# Removed 2026-12-14: RUSTSEC-2026-0543 (`chrono`, unmaintained). Its reverse_if
+# "an rmcp release drops chrono" was met by rmcp 3.13.0 (12a6ef15), which moved
+# to jiff. Re-verified before removal:
+#
+#   grep -c 'name = "chrono"' Cargo.lock      -> 0
+#   cargo tree --workspace -i chrono
+#     error: package ID specification `chrono` did not match any packages
+#   cargo deny check advisories
+#     warning[advisory-not-detected]: no crate matched advisory criteria
+#
+# The ignores in deny.toml and .cargo/audit.toml went with it, for the reason
+# given above for `rsa`: an acceptance for an absent package suppresses nothing
+# today and would silently suppress the real thing on the day chrono returns.
 
 schema_version: 1
 
-entries:
-  - id: RUSTSEC-2026-0543
-    pkg: chrono
-    severity: low
-    scope: transitive
-    reviewed_by: agent
-    last_review: 2026-11-17
-    re_review: 2026-12-17
-    reason: "Informational unmaintained advisory with no patched version and no vulnerability; chrono is a non-optional dependency of rmcp (3.9.0 and latest 3.11.0). Upstream: https://github.com/chronotope/chrono/issues/1768"
-    reverse_if: "a chrono vulnerability advisory appears, or an rmcp release drops chrono"
-    upstream_tracking_url: "https://github.com/chronotope/chrono/issues/1768"
+entries: []

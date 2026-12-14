@@ -90,6 +90,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The accepted-risk entry for RUSTSEC-2026-0543 (`chrono`, unmaintained) and
+  its `cargo deny` / `cargo audit` ignores. `rmcp` 3.13 dropped `chrono`, so the
+  advisory can no longer match; keeping the ignore would hide it if `chrono`
+  came back.
+
 - `arcana-core` no longer exports `skeleton_marker()`, a placeholder left from
   the initial scaffold. Nothing in this workspace calls it, and `arcana-core`
   is not published to crates.io.
