@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `arcana_connectors::task_run_authority_config::locate`, which gives the
+  path the composition root reads.
+  - It is `$CREDENTIALS_DIRECTORY/aras-task-run-authority.json` when systemd
+    sets a non-empty, absolute credentials directory.
+  - Otherwise it is `/etc/arcanada/aras-task-run-authority.json`.
+  - There is no free-form path variable and no flag.
+  - It is not wired into `arcana work-item run` yet.
 - `arcana_connectors::task_run_authority_config::load`, the composition-root
   loader for `TaskRunAuthorityClient`. It reads one protected JSON file that
   pins `root`, `issuer`, `audience`, `verifier_pin`, `subject_id` and

@@ -35,9 +35,17 @@
 //!   check them at runtime.
 //! - Errors carry neither a path nor a value.
 //!
+//! ## Where the file lives
+//!
+//! [`locate`] gives one fixed file name and never a free-form path: there is
+//! no environment path variable and no flag.
+//! - If systemd sets a non-empty, absolute `CREDENTIALS_DIRECTORY`, the file
+//!   is `$CREDENTIALS_DIRECTORY/aras-task-run-authority.json`. That is where
+//!   `LoadCredential=aras-task-run-authority.json:...` puts it.
+//! - Otherwise it is [`DEFAULT_CONFIG_PATH`], under `/etc/arcanada`.
+//!
 //! ## Deferred
 //!
-//! - How the composition root locates this file.
 //! - Wiring the result into the run, which keeps
 //!   [`arcana_core::contract_authority::UnavailableContractAuthority`] until
 //!   the verification route is live.
@@ -85,6 +93,27 @@ impl TaskRunAuthorityLoadError {
             Self::InstrumentFile(_) => "TASK_RUN_AUTHORITY_INSTRUMENT_FILE",
             Self::Client(_) => "TASK_RUN_AUTHORITY_CLIENT",
         }
+    }
+}
+
+/// The one file name the composition root reads.
+pub const CONFIG_FILE_NAME: &str = "aras-task-run-authority.json";
+
+/// The host path used when systemd supplies no credentials directory.
+pub const DEFAULT_CONFIG_PATH: &str = "/etc/arcanada/aras-task-run-authority.json";
+
+const CREDENTIALS_DIRECTORY: &str = "CREDENTIALS_DIRECTORY";
+
+/// The configuration path for this process; see the module docs.
+#[must_use]
+pub fn locate() -> PathBuf {
+    locate_in(std::env::var_os(CREDENTIALS_DIRECTORY).as_deref())
+}
+
+fn locate_in(credentials_directory: Option<&std::ffi::OsStr>) -> PathBuf {
+    match credentials_directory.map(Path::new) {
+        Some(directory) if directory.is_absolute() => directory.join(CONFIG_FILE_NAME),
+        _ => PathBuf::from(DEFAULT_CONFIG_PATH),
     }
 }
 
@@ -342,6 +371,25 @@ mod tests {
             load(&fx.config).unwrap_err(),
             TaskRunAuthorityLoadError::Client(TaskRunAuthorityConfigError::InsecureRoot)
         ));
+    }
+
+    #[test]
+    fn the_path_is_the_credentials_directory_or_the_fixed_default() {
+        use std::ffi::OsStr;
+        assert_eq!(
+            locate_in(Some(OsStr::new("/run/credentials/aras.service"))),
+            Path::new("/run/credentials/aras.service/aras-task-run-authority.json")
+        );
+        for unusable in [None, Some(""), Some("relative/dir"), Some("./x")] {
+            assert_eq!(
+                locate_in(unusable.map(OsStr::new)),
+                Path::new("/etc/arcanada/aras-task-run-authority.json")
+            );
+        }
+        assert_eq!(
+            Path::new(DEFAULT_CONFIG_PATH).file_name(),
+            Some(OsStr::new(CONFIG_FILE_NAME))
+        );
     }
 
     #[test]
