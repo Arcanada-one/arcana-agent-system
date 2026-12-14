@@ -65,6 +65,11 @@ pub enum Cmd {
     McPing,
     /// Show who you are signed in as, and where the audit log is written.
     Whoami,
+    /// Check this host's task-run authority configuration file and print one
+    /// JSON observation. No network call; work items still refuse until the
+    /// authority is wired. Hidden operator surface.
+    #[command(hide = true)]
+    AuthorityConfig,
     /// Read a work item's stored status and dependency readiness without inference.
     Status(StatusArgs),
     /// Run a short built-in task end to end, and show what the agent did.

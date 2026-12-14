@@ -4,6 +4,7 @@
 //! integration tests. The binary stays a thin entrypoint; the substantive
 //! logic lives here so it can be unit-tested without spawning a subprocess.
 
+pub mod authority_config;
 pub mod bootstrap;
 pub mod cli;
 pub mod demo;

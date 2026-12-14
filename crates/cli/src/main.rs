@@ -41,6 +41,7 @@ fn main() {
         Some(Cmd::Whoami) => {
             std::process::exit(run_whoami());
         }
+        Some(Cmd::AuthorityConfig) => std::process::exit(arcana_cli::authority_config::run()),
         Some(Cmd::Status(args)) => {
             std::process::exit(arcana_cli::status_watch::run_command(&args));
         }

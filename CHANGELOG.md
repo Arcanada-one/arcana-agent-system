@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `arcana authority-config`, a hidden operator command that checks this
+  host's task-run authority configuration. It finds the file with `locate`,
+  loads it and its instrument with `load`, and prints one JSON observation
+  (`TaskRunAuthorityConfigObservation/v1`): `loaded` with the verify endpoint,
+  issuer, audience and verifier pin, or `refused` with a stable code and the
+  credential-file reason. Exit 0 when loaded, 1 when refused.
+  - It makes no network call and no verify call.
+  - It never prints the instrument or the subject.
+  - `arcana work-item run` still refuses with the unavailable authority.
 - `arcana_connectors::task_run_authority_config::locate`, which gives the
   path the composition root reads.
   - It is `$CREDENTIALS_DIRECTORY/aras-task-run-authority.json` when systemd
