@@ -282,6 +282,11 @@ pub enum Cmd {
         #[arg(long)]
         read_only: bool,
     },
+    /// Work with a completed work-item capture directory.
+    Capture {
+        #[command(subcommand)]
+        command: CaptureCmd,
+    },
     /// Serve this agent's tools to an MCP client over local loopback.
     Mcp {
         #[command(subcommand)]
@@ -301,6 +306,37 @@ pub enum ModelsCmd {
         /// one the curated list does not show. `tier` stores "use the tiered
         /// dispatch policy" rather than a model.
         model: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum CaptureCmd {
+    /// Export one completed capture (index format 3) as
+    /// `knowledge-collective-observation/v1` records: `run.json`,
+    /// `attempt.json`, `artifact-final-output.json` and `SHA256SUMS`.
+    ///
+    /// Reads no clock and asserts no acceptance (every record is
+    /// `NOT_MEASURED`). Refuses a dirty build, an incomplete capture, a final
+    /// output whose bytes differ from the index, and any existing output file.
+    ExportObservation {
+        /// The capture directory holding `capture-index.json`.
+        #[arg(long)]
+        capture_dir: std::path::PathBuf,
+        /// Where the records are written; created if missing.
+        #[arg(long)]
+        evidence_dir: std::path::PathBuf,
+        /// `view_context.authorized_view_scope`, supplied by the read side.
+        #[arg(long)]
+        view_scope: String,
+        /// `view_context.stream_epoch`, supplied by the read side.
+        #[arg(long)]
+        stream_epoch: String,
+        /// `run.environment`.
+        #[arg(long)]
+        environment: String,
+        /// `retention.policy_ref` for the run and the artifact.
+        #[arg(long)]
+        retention_policy_ref: String,
     },
 }
 

@@ -16,6 +16,7 @@ pub mod kb_read;
 pub mod learning_trace;
 pub mod login;
 pub mod models;
+pub mod observation_export;
 pub mod out;
 pub mod permission_prompt;
 pub mod receipt;

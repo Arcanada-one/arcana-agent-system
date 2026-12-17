@@ -1,0 +1,252 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use super::*;
+
+const COMMIT: &str = "930510704117aaaabbbbccccddddeeeeffff0000";
+const TEXT: &str = "final answer\n";
+const WORKSPACE: &str = "/srv/secret-host-path/workspace";
+
+fn build() -> Build<'static> {
+    Build {
+        commit: COMMIT,
+        dirty: false,
+    }
+}
+
+fn index(text: Option<&str>) -> Value {
+    let artifact = text.map(|t| {
+        json!({"path": "final-output.txt", "sha256": format!("sha256:{}", hex(&Sha256::digest(t.as_bytes()))), "bytes": t.len()})
+    });
+    json!({
+        "format_version": 3,
+        "capture_id": "capture-0011223344556677-abcdef-0",
+        "identity_scope": "local_capture",
+        "capture_complete": true,
+        "task_acceptance": "not_assessed",
+        "task_id": "task-1",
+        "contract_digest": "sha256:00ff",
+        "measured_at": "2026-12-17T13:08:03.164768719Z",
+        "produced_by": "arcana 0.2.0 (9305107)",
+        "workspace": WORKSPACE,
+        "native_outcome": {"completed": true, "reason": "Completed", "turns": 5, "compactions": 0, "detail": null},
+        "authority": {
+            "task_id": "task-1", "project_id": "project-1", "subject_id": "incarnation:aras:executor:test-1",
+            "contract_digest": "sha256:00ff", "issuer": "https://issuer.invalid", "audience": "urn:test",
+            "verifier_pin": "pin", "issued_generation": 1, "current_generation": 1
+        },
+        "final_output": {"state": if text.is_some() { "present" } else { "absent" }, "artifact": artifact}
+    })
+}
+
+struct Fixture {
+    _root: tempfile::TempDir,
+    args: ExportArgs,
+}
+
+fn fixture(index: &Value, text: Option<&str>) -> Fixture {
+    let root = tempfile::tempdir().unwrap();
+    let capture = root.path().join("capture");
+    fs::create_dir(&capture).unwrap();
+    fs::write(
+        capture.join("capture-index.json"),
+        serde_json::to_vec(index).unwrap(),
+    )
+    .unwrap();
+    if let Some(text) = text {
+        fs::write(capture.join("final-output.txt"), text).unwrap();
+    }
+    let args = ExportArgs {
+        capture_dir: capture,
+        evidence_dir: root.path().join("evidence"),
+        view_scope: "scope:test".to_owned(),
+        stream_epoch: "epoch-1".to_owned(),
+        environment: "test-env".to_owned(),
+        retention_policy_ref: "retention:test".to_owned(),
+    };
+    Fixture { _root: root, args }
+}
+
+fn present() -> Fixture {
+    fixture(&index(Some(TEXT)), Some(TEXT))
+}
+
+fn read(fx: &Fixture, file: &str) -> Value {
+    serde_json::from_slice(&fs::read(fx.args.evidence_dir.join(file)).unwrap()).unwrap()
+}
+
+#[test]
+fn writes_run_attempt_artifact_and_sums() {
+    let fx = present();
+    let summary = export(&fx.args, build()).unwrap();
+    let names: Vec<_> = summary.files.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(names, [RUN_FILE, ATTEMPT_FILE, ARTIFACT_FILE]);
+    let sums = fs::read_to_string(fx.args.evidence_dir.join(SUMS_FILE)).unwrap();
+    for (file, digest) in &summary.files {
+        let bytes = fs::read(fx.args.evidence_dir.join(file)).unwrap();
+        assert_eq!(&hex(&Sha256::digest(&bytes)), digest);
+        assert!(sums.contains(&format!("{digest}  {file}\n")));
+    }
+    let run = read(&fx, RUN_FILE);
+    assert_eq!(run["record_type"], "run");
+    assert_eq!(run["data"]["connection"], "disconnected");
+    assert_eq!(run["data"]["freshness"]["state"], "stale");
+    assert_eq!(run["data"]["current_cursor"], "0");
+    assert_eq!(run["data"]["environment"], "test-env");
+    assert_eq!(run["data"]["source_pins"][0]["commit"], COMMIT);
+    assert_eq!(run["data"]["budgets"]["max_attempts"], "1");
+    assert_eq!(run["view_context"]["authorized_view_scope"], "scope:test");
+    assert_eq!(run["view_context"]["stream_epoch"], "epoch-1");
+    assert_eq!(run["producer"]["build"]["commit"], COMMIT);
+    let attempt = read(&fx, ATTEMPT_FILE);
+    assert_eq!(attempt["data"]["started_at"], Value::Null);
+    assert_eq!(attempt["data"]["ordinal"], "1");
+    assert_eq!(attempt["data"]["native_state"]["value"], "completed");
+    let artifact = read(&fx, ARTIFACT_FILE);
+    let digest = hex(&Sha256::digest(TEXT.as_bytes()));
+    assert_eq!(artifact["data"]["digests"][0]["value"], digest.as_str());
+    assert_eq!(artifact["data"]["byte_size"], TEXT.len().to_string());
+    assert_eq!(attempt["data"]["outputs"][0], artifact["data"]["artifact"]);
+    for record in [&run, &attempt, &artifact] {
+        assert_eq!(record["data"]["acceptance"]["verdict"], "NOT_MEASURED");
+        assert_eq!(record["observed_at"], "2026-12-17T13:08:03.164768719Z");
+    }
+}
+
+#[test]
+fn same_capture_exports_identical_bytes() {
+    let first = present();
+    let second = present();
+    let a = export(&first.args, build()).unwrap();
+    let b = export(&second.args, build()).unwrap();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn never_emits_the_workspace_path() {
+    let fx = present();
+    export(&fx.args, build()).unwrap();
+    for file in [RUN_FILE, ATTEMPT_FILE, ARTIFACT_FILE, SUMS_FILE] {
+        let text = fs::read_to_string(fx.args.evidence_dir.join(file)).unwrap();
+        assert!(!text.contains(WORKSPACE), "{file} leaks the workspace path");
+    }
+}
+
+#[test]
+fn absent_output_writes_no_artifact() {
+    let fx = fixture(&index(None), None);
+    let summary = export(&fx.args, build()).unwrap();
+    assert_eq!(summary.files.len(), 2);
+    assert!(!fx.args.evidence_dir.join(ARTIFACT_FILE).exists());
+    assert_eq!(read(&fx, ATTEMPT_FILE)["data"]["outputs"], json!([]));
+}
+
+#[test]
+fn refuses_dirty_or_short_build() {
+    let fx = present();
+    for bad in [
+        Build {
+            commit: COMMIT,
+            dirty: true,
+        },
+        Build {
+            commit: "9305107",
+            dirty: false,
+        },
+        Build {
+            commit: &COMMIT.to_uppercase(),
+            dirty: false,
+        },
+    ] {
+        assert_eq!(export(&fx.args, bad), Err(ExportError::BuildUnverifiable));
+    }
+    assert!(!fx.args.evidence_dir.exists());
+}
+
+#[test]
+fn refuses_invalid_flags() {
+    for (flag, value) in [
+        ("view-scope", ""),
+        ("stream-epoch", "-1"),
+        ("environment", "a b"),
+        ("retention-policy-ref", "x?y"),
+    ] {
+        let mut fx = present();
+        match flag {
+            "view-scope" => fx.args.view_scope = value.to_owned(),
+            "stream-epoch" => fx.args.stream_epoch = value.to_owned(),
+            "environment" => fx.args.environment = value.to_owned(),
+            _ => fx.args.retention_policy_ref = value.to_owned(),
+        }
+        assert_eq!(
+            export(&fx.args, build()),
+            Err(ExportError::FlagInvalid(flag))
+        );
+    }
+}
+
+#[test]
+fn refuses_wrong_format_incomplete_or_unbound_capture() {
+    let mut v2 = index(Some(TEXT));
+    v2["format_version"] = json!(2);
+    let mut incomplete = index(Some(TEXT));
+    incomplete["capture_complete"] = json!(false);
+    let mut no_authority = index(Some(TEXT));
+    no_authority["authority"] = Value::Null;
+    let mut other_task = index(Some(TEXT));
+    other_task["authority"]["task_id"] = json!("task-2");
+    let codes: Vec<_> = [v2, incomplete, no_authority, other_task]
+        .iter()
+        .map(|i| {
+            export(&fixture(i, Some(TEXT)).args, build())
+                .unwrap_err()
+                .code()
+        })
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "CAPTURE_FORMAT_UNSUPPORTED",
+            "CAPTURE_INCOMPLETE",
+            "CAPTURE_AUTHORITY_MISSING",
+            "CAPTURE_FORMAT_UNSUPPORTED"
+        ]
+    );
+}
+
+#[test]
+fn refuses_tampered_final_output() {
+    let fx = fixture(&index(Some(TEXT)), Some("final answeR\n"));
+    assert_eq!(
+        export(&fx.args, build()),
+        Err(ExportError::FinalOutputMismatch)
+    );
+    assert!(!fx.args.evidence_dir.exists());
+}
+
+#[test]
+fn refuses_oversized_frame_and_writes_nothing() {
+    let mut big = index(Some(TEXT));
+    big["native_outcome"]["reason"] = json!("x".repeat(MAX_FRAME_BYTES));
+    let fx = fixture(&big, Some(TEXT));
+    assert_eq!(
+        export(&fx.args, build()).unwrap_err().code(),
+        "OBSERVATION_FRAME_TOO_LARGE"
+    );
+    assert!(!fx.args.evidence_dir.exists());
+}
+
+#[test]
+fn never_overwrites_an_existing_file() {
+    let fx = present();
+    fs::create_dir_all(&fx.args.evidence_dir).unwrap();
+    fs::write(fx.args.evidence_dir.join(ATTEMPT_FILE), "keep").unwrap();
+    assert_eq!(
+        export(&fx.args, build()),
+        Err(ExportError::EvidenceDirOccupied(ATTEMPT_FILE.to_owned()))
+    );
+    assert_eq!(
+        fs::read_to_string(fx.args.evidence_dir.join(ATTEMPT_FILE)).unwrap(),
+        "keep"
+    );
+    assert!(!fx.args.evidence_dir.join(RUN_FILE).exists());
+}

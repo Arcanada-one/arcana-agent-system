@@ -1,4 +1,4 @@
-use arcana_cli::cli::{Cli, Cmd, McpCmd, ModelsCmd};
+use arcana_cli::cli::{CaptureCmd, Cli, Cmd, McpCmd, ModelsCmd};
 use clap::Parser;
 use std::io::Read;
 use std::path::PathBuf;
@@ -115,6 +115,7 @@ fn main() {
                 read_only,
             }));
         }
+        Some(Cmd::Capture { command }) => std::process::exit(capture(command)),
         Some(Cmd::Mcp {
             command: McpCmd::Serve { bind },
         }) => {
@@ -124,6 +125,31 @@ fn main() {
             std::process::exit(arcana_cli::repl::run_repl(cli.live));
         }
     }
+}
+
+/// `arcana capture ...`, kept out of `main` for its line budget.
+fn capture(command: CaptureCmd) -> i32 {
+    let CaptureCmd::ExportObservation {
+        capture_dir,
+        evidence_dir,
+        view_scope,
+        stream_epoch,
+        environment,
+        retention_policy_ref,
+    } = command;
+    let args = arcana_cli::observation_export::ExportArgs {
+        capture_dir,
+        evidence_dir,
+        view_scope,
+        stream_epoch,
+        environment,
+        retention_policy_ref,
+    };
+    let build = arcana_cli::observation_export::Build {
+        commit: env!("ARCANA_GIT_SHA_FULL"),
+        dirty: GIT_DIRTY,
+    };
+    arcana_cli::observation_export::run(&args, build)
 }
 
 /// Resolve the optional demo prompt before starting its dispatch.

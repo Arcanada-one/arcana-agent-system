@@ -55,6 +55,18 @@ fn main() {
     }
 
     println!("cargo:rustc-env=ARCANA_GIT_SHA={stamp}");
+    // The full commit, for records whose schema requires 40 hex characters
+    // (`arcana capture export-observation`). Empty when git cannot say; the
+    // exporter refuses an empty or dirty stamp rather than guess.
+    let full = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .filter(|s| s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit()))
+        .unwrap_or_default();
+    println!("cargo:rustc-env=ARCANA_GIT_SHA_FULL={full}");
     println!("cargo:rustc-env=ARCANA_GIT_DIRTY={dirty}");
     println!("cargo:rerun-if-changed=build.rs");
     // Resolved through git so these fire in a worktree, where the old literal
