@@ -6,6 +6,26 @@ const COMMIT: &str = "930510704117aaaabbbbccccddddeeeeffff0000";
 const TEXT: &str = "final answer\n";
 const WORKSPACE: &str = "/srv/secret-host-path/workspace";
 
+thread_local! {
+    /// Fail the n-th file write of this thread's next export (1-based).
+    static FAIL_WRITE_AT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Called by `write_new` under test: true when this write is the injected failure.
+pub(super) fn fail_write_now() -> bool {
+    FAIL_WRITE_AT.with(|at| match at.get() {
+        Some(1) => {
+            at.set(None);
+            true
+        }
+        Some(n) => {
+            at.set(Some(n - 1));
+            false
+        }
+        None => false,
+    })
+}
+
 fn build() -> Build<'static> {
     Build {
         commit: COMMIT,
@@ -307,4 +327,55 @@ fn refuses_an_audit_that_cannot_prove_exact_attempt_coverage() {
         );
         assert!(!fx.args.evidence_dir.exists());
     }
+}
+
+fn siblings(fx: &Fixture) -> Vec<String> {
+    let parent = fx.args.evidence_dir.parent().unwrap();
+    let mut names: Vec<String> = fs::read_dir(parent)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_failed_write_leaves_no_partial_directory() {
+    for at in 1..=4 {
+        let fx = present();
+        let before = siblings(&fx);
+        FAIL_WRITE_AT.with(|f| f.set(Some(at)));
+        let error = export(&fx.args, build()).unwrap_err();
+        FAIL_WRITE_AT.with(|f| f.set(None));
+        assert_eq!(error.code(), "EVIDENCE_WRITE_FAILED", "write {at}");
+        assert!(!fx.args.evidence_dir.exists(), "write {at}");
+        assert_eq!(siblings(&fx), before, "staging left after write {at}");
+        assert!(export(&fx.args, build()).is_ok(), "retry after write {at}");
+    }
+}
+
+#[test]
+fn exports_into_an_existing_empty_directory() {
+    let fx = present();
+    fs::create_dir_all(&fx.args.evidence_dir).unwrap();
+    let before = siblings(&fx);
+    assert!(export(&fx.args, build()).is_ok());
+    assert!(fx.args.evidence_dir.join(SUMS_FILE).exists());
+    assert_eq!(siblings(&fx), before);
+}
+
+#[test]
+fn refuses_a_directory_holding_a_foreign_file() {
+    let fx = present();
+    fs::create_dir_all(&fx.args.evidence_dir).unwrap();
+    fs::write(fx.args.evidence_dir.join("notes.txt"), "keep").unwrap();
+    assert_eq!(
+        export(&fx.args, build()),
+        Err(ExportError::EvidenceDirOccupied("notes.txt".to_owned()))
+    );
+    assert_eq!(
+        fs::read_to_string(fx.args.evidence_dir.join("notes.txt")).unwrap(),
+        "keep"
+    );
+    assert!(!fx.args.evidence_dir.join(RUN_FILE).exists());
 }

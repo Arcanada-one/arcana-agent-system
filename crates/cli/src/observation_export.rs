@@ -14,7 +14,12 @@
 //! be a real 40-hex commit), a capture that is not format 3 or not complete, a
 //! capture without its admitting authority, a final output whose bytes do not
 //! match the index, flags that do not match the profile's opaque-id pattern,
-//! and an evidence directory that already holds any output file.
+//! and an evidence directory that exists and is not empty.
+//!
+//! How it writes. All files go into a hidden sibling staging directory, which
+//! is then renamed onto the evidence directory in one step. A failed write
+//! leaves no partial evidence directory: the staging directory is removed,
+//! and if that removal fails the refusal names it.
 //!
 //! What it never does. It reads no clock: every observation time is the
 //! capture's own completion time, so exporting the same capture twice yields
@@ -67,8 +72,8 @@ pub struct ExportArgs {
     pub retention_policy_ref: String,
 }
 
-/// Why an export was refused. Nothing is written when one is returned before
-/// the first file, and no file is ever overwritten.
+/// Why an export was refused. A refused export leaves no evidence directory
+/// behind, and no file is ever overwritten.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExportError {
     BuildUnverifiable,
@@ -114,7 +119,7 @@ impl std::fmt::Display for ExportError {
             Self::AuthorityMissing => "the capture index has no admitting authority record".to_owned(),
             Self::FinalOutputMismatch => format!("{FINAL_OUTPUT} bytes do not match the capture index"),
             Self::FrameTooLarge(file, size) => format!("{file} would be {size} bytes, limit {MAX_FRAME_BYTES}"),
-            Self::EvidenceDirOccupied(file) => format!("{file} already exists in the evidence directory"),
+            Self::EvidenceDirOccupied(file) => format!("the evidence directory is not empty ({file} exists)"),
         };
         write!(f, "{}: {detail}", self.code())
     }
@@ -466,26 +471,97 @@ pub fn export(args: &ExportArgs, build: Build<'_>) -> Result<ExportSummary, Expo
         }
         frames.push((file, bytes));
     }
-    fs::create_dir_all(&args.evidence_dir)
-        .map_err(|e| ExportError::Write(format!("{}: {e}", args.evidence_dir.display())))?;
-    for file in frames.iter().map(|(f, _)| *f).chain([SUMS_FILE]) {
-        if args.evidence_dir.join(file).exists() {
-            return Err(ExportError::EvidenceDirOccupied(file.to_owned()));
-        }
-    }
+    refuse_occupied(&args.evidence_dir, &frames)?;
+    let staging = staging_dir(&args.evidence_dir)?;
     let mut sums = String::new();
     let mut files = Vec::new();
-    for (file, bytes) in &frames {
-        write_new(&args.evidence_dir.join(file), bytes)?;
-        let digest = hex(&Sha256::digest(bytes));
-        let _ = writeln!(sums, "{digest}  {file}");
-        files.push(((*file).to_owned(), digest));
+    let written = (|| {
+        for (file, bytes) in &frames {
+            write_new(&staging.join(file), bytes)?;
+            let digest = hex(&Sha256::digest(bytes));
+            let _ = writeln!(sums, "{digest}  {file}");
+            files.push(((*file).to_owned(), digest));
+        }
+        write_new(&staging.join(SUMS_FILE), sums.as_bytes())?;
+        fs::rename(&staging, &args.evidence_dir).map_err(|e| {
+            if args
+                .evidence_dir
+                .read_dir()
+                .is_ok_and(|mut d| d.next().is_some())
+            {
+                ExportError::EvidenceDirOccupied("a file written during the export".to_owned())
+            } else {
+                ExportError::Write(format!("{}: {e}", args.evidence_dir.display()))
+            }
+        })
+    })();
+    if let Err(error) = written {
+        return Err(match fs::remove_dir_all(&staging) {
+            Ok(()) => error,
+            Err(e) => ExportError::Write(format!(
+                "{error}; staging directory {} left in place: {e}",
+                staging.display()
+            )),
+        });
     }
-    write_new(&args.evidence_dir.join(SUMS_FILE), sums.as_bytes())?;
     Ok(ExportSummary { files })
 }
 
+/// Refuse an evidence directory that exists and holds anything. An output
+/// file is named first, so the refusal says which record would be replaced.
+fn refuse_occupied(dir: &Path, frames: &[(&'static str, Vec<u8>)]) -> Result<(), ExportError> {
+    let mut names: Vec<String> = match dir.read_dir() {
+        Ok(entries) => entries
+            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, _>>()
+            .map_err(|e| ExportError::Write(format!("{}: {e}", dir.display())))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(ExportError::Write(format!("{}: {e}", dir.display()))),
+    };
+    names.sort();
+    let output = frames
+        .iter()
+        .map(|(f, _)| *f)
+        .chain([SUMS_FILE])
+        .find(|f| names.iter().any(|n| n == f));
+    match (output, names.first()) {
+        (Some(file), _) => Err(ExportError::EvidenceDirOccupied(file.to_owned())),
+        (None, Some(other)) => Err(ExportError::EvidenceDirOccupied(other.clone())),
+        (None, None) => Ok(()),
+    }
+}
+
+/// Create the hidden staging directory next to the evidence directory.
+fn staging_dir(evidence: &Path) -> Result<PathBuf, ExportError> {
+    let name = evidence
+        .file_name()
+        .ok_or_else(|| ExportError::Write(format!("{}: no directory name", evidence.display())))?;
+    let parent = evidence.parent().unwrap_or_else(|| Path::new("."));
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    fs::create_dir_all(parent)
+        .map_err(|e| ExportError::Write(format!("{}: {e}", parent.display())))?;
+    let staging = parent.join(format!(
+        ".{}.export-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    fs::create_dir(&staging)
+        .map_err(|e| ExportError::Write(format!("{}: {e}", staging.display())))?;
+    Ok(staging)
+}
+
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), ExportError> {
+    #[cfg(test)]
+    if tests::fail_write_now() {
+        return Err(ExportError::Write(format!(
+            "{}: injected failure",
+            path.display()
+        )));
+    }
     fs::OpenOptions::new()
         .write(true)
         .create_new(true)

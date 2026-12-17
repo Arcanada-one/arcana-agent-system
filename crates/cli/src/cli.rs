@@ -317,12 +317,14 @@ pub enum CaptureCmd {
     ///
     /// Reads no clock and asserts no acceptance (every record is
     /// `NOT_MEASURED`). Refuses a dirty build, an incomplete capture, a final
-    /// output whose bytes differ from the index, and any existing output file.
+    /// output whose bytes differ from the index, and an evidence directory
+    /// that exists and is not empty. Files are staged in a hidden sibling and
+    /// renamed into place in one step, so a failed export leaves nothing.
     ExportObservation {
         /// The capture directory holding `capture-index.json`.
         #[arg(long)]
         capture_dir: std::path::PathBuf,
-        /// Where the records are written; created if missing.
+        /// Where the records are written: must be missing or empty.
         #[arg(long)]
         evidence_dir: std::path::PathBuf,
         /// `view_context.authorized_view_scope`, supplied by the read side.
