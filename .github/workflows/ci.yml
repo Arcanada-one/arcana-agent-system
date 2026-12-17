@@ -28,7 +28,7 @@ jobs:
     # is three runners on arcana-devs under `ci-runner`: no sudo, no docker group. This repository is
     # PUBLIC, so a fork's pull request never runs on them: the guard below skips it instead.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, arcana-devs]
+    runs-on: [self-hosted, Linux, X64, public-ci-host]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Per-runner Rust toolchain home
@@ -142,7 +142,7 @@ jobs:
       matrix:
         include:
           - platform: linux
-    runs-on: [self-hosted, Linux, X64, arcana-devs]
+    runs-on: [self-hosted, Linux, X64, public-ci-host]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Per-runner Rust toolchain home
@@ -172,7 +172,7 @@ jobs:
       stack: rust_cargo
       # Public pull-request code must not execute on a persistent self-hosted runner: the job
       # guard above skips fork pull requests, so only this repository's own code reaches it.
-      runner_labels: '["self-hosted","Linux","X64","arcana-devs"]'
+      runner_labels: '["self-hosted","Linux","X64","public-ci-host"]'
 
   network-exposure-lint:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -183,7 +183,7 @@ jobs:
       # Not the reusable default ["self-hosted","linux","ci-general"]: that pool is oversubscribed,
       # and a job queued there for 24h is cancelled and reads as a failed rollup. The arcana-devs
       # pool carries the rest of this workflow.
-      runner_labels: '["self-hosted","Linux","X64","arcana-devs"]'
+      runner_labels: '["self-hosted","Linux","X64","public-ci-host"]'
 
   changelog:
     # A user-visible change is not finished at the commit: `release.yml` builds
@@ -197,7 +197,7 @@ jobs:
     # Escape hatch: label the PR `no-changelog` for refactors, tests and
     # internal-only edits. Deliberate and visible in the PR, not silent.
     name: changelog
-    runs-on: [self-hosted, Linux, X64, arcana-devs]
+    runs-on: [self-hosted, Linux, X64, public-ci-host]
     # NOT `== 'pull_request'` (A2-238). That equality SKIPS the job for every other event this
     # workflow declares, and a skipped job is reported as a success — which is exactly what happened
     # in the `gh workflow run ci.yml --ref <branch>` workaround A2-234 had to use while stacked pull
@@ -285,7 +285,7 @@ jobs:
     # approval required by SEC0030; that human signature has since been removed
     # -- see docs/how-to/deployment.md.)
     name: release-pending
-    runs-on: [self-hosted, Linux, X64, arcana-devs]
+    runs-on: [self-hosted, Linux, X64, public-ci-host]
     if: github.event_name != 'pull_request'
     timeout-minutes: 5
     steps:

@@ -20,7 +20,10 @@ jobs:
     name: Protected tag preflight
     # Our own runners only (operator order 2026-11-17). Tag pushes come from this repository, never
     # from a fork, so no fork guard is needed here.
-    runs-on: [self-hosted, Linux, X64, arcana-devs]
+    # DEVIL-Arcana #14445: release.yml publishes assets with contents:write and MUST stay off g15
+    # (arcana-devs-public-ci). Because g15 runners also carry the `arcana-devs` label, pin Linux
+    # release jobs to `arcana-release` (dedicated non-public release runner) so g15 can never match.
+    runs-on: [self-hosted, Linux, X64, arcana-release]
     steps:
       - name: Check out full tagged history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,7 +91,7 @@ jobs:
       matrix:
         include:
           - platform: linux-x86_64
-            os: [self-hosted, Linux, X64, arcana-devs]
+            os: [self-hosted, Linux, X64, arcana-release]
             target: x86_64-unknown-linux-gnu
             package_dir: linux
           - platform: macos-arm64
@@ -174,7 +177,10 @@ jobs:
   sign-attest-release:
     name: Sign, attest, and stage release
     needs: build
-    runs-on: [self-hosted, Linux, X64, arcana-devs]
+    # DEVIL-Arcana #14445: release.yml publishes assets with contents:write and MUST stay off g15
+    # (arcana-devs-public-ci). Because g15 runners also carry the `arcana-devs` label, pin Linux
+    # release jobs to `arcana-release` (dedicated non-public release runner) so g15 can never match.
+    runs-on: [self-hosted, Linux, X64, arcana-release]
     environment: sec0030-protected-release
     permissions:
       contents: write
