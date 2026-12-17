@@ -364,6 +364,7 @@ fn a_work_item_and_a_literal_prompt_cannot_both_be_given() {
     let work = TempDir::new().unwrap();
     Command::cargo_bin("arcana")
         .unwrap()
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .args(["run", "--cwd"])
         .arg(work.path())
         .args(["--prompt", "do nothing", "--work-item", TASK])

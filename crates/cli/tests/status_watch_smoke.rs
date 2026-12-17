@@ -48,6 +48,10 @@ fn command(server: &MockServer, poison: &MockServer, dir: &TempDir) -> Command {
     }
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_arcana"));
     cmd.env_clear()
+        .env(
+            "CREDENTIALS_DIRECTORY",
+            "/nonexistent-aras-test-credentials",
+        )
         .env("ARCANA_MUNERAL_KEY_FILE", key)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MC_BASE_URL", poison.uri())
