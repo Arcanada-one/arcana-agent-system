@@ -34,7 +34,9 @@ fn index(text: Option<&str>) -> Value {
             "contract_digest": "sha256:00ff", "issuer": "https://issuer.invalid", "audience": "urn:test",
             "verifier_pin": "pin", "issued_generation": 1, "current_generation": 1
         },
-        "final_output": {"state": if text.is_some() { "present" } else { "absent" }, "artifact": artifact}
+        "delivery_refusal": null,
+        "final_output": {"state": if text.is_some() { "present" } else { "absent" }, "artifact": artifact},
+        "audit": {"path": "audit.jsonl", "sha256": "sha256:00", "bytes": 0, "from_byte": 0, "origin": "capture_owned_directory"}
     })
 }
 
@@ -249,4 +251,60 @@ fn never_overwrites_an_existing_file() {
         "keep"
     );
     assert!(!fx.args.evidence_dir.join(RUN_FILE).exists());
+}
+
+#[test]
+fn a_delivery_refusal_is_the_native_state() {
+    for (text, state, code, files) in [
+        (Some(""), "empty", "FINAL_OUTPUT_BLANK", 3),
+        (Some(" \n"), "whitespace", "FINAL_OUTPUT_BLANK", 3),
+        (None, "absent", "FINAL_OUTPUT_MISSING", 2),
+    ] {
+        let mut i = index(text);
+        i["final_output"]["state"] = json!(state);
+        i["delivery_refusal"] = json!(code);
+        let fx = fixture(&i, text);
+        assert_eq!(export(&fx.args, build()).unwrap().files.len(), files);
+        for file in [RUN_FILE, ATTEMPT_FILE] {
+            let native = &read(&fx, file)["data"]["native_state"];
+            assert_eq!(native["value"], "delivery_refused", "{state} {file}");
+            assert_eq!(native["reason"], code);
+        }
+        if let Some(text) = text {
+            assert_eq!(
+                read(&fx, ARTIFACT_FILE)["data"]["byte_size"],
+                text.len().to_string()
+            );
+        }
+    }
+}
+
+#[test]
+fn refuses_unknown_delivery_refusal_shape() {
+    let mut i = index(Some(TEXT));
+    i["delivery_refusal"] = json!(7);
+    assert_eq!(
+        export(&fixture(&i, Some(TEXT)).args, build())
+            .unwrap_err()
+            .code(),
+        "CAPTURE_FORMAT_UNSUPPORTED"
+    );
+}
+
+#[test]
+fn refuses_an_audit_that_cannot_prove_exact_attempt_coverage() {
+    let mut other = index(Some(TEXT));
+    other["audit"]["origin"] = json!("shared_log_slice");
+    let mut offset = index(Some(TEXT));
+    offset["audit"]["from_byte"] = json!(512);
+    let mut missing = index(Some(TEXT));
+    missing["audit"] = Value::Null;
+    for i in [other, offset, missing] {
+        let fx = fixture(&i, Some(TEXT));
+        assert_eq!(
+            export(&fx.args, build()).unwrap_err().code(),
+            "CAPTURE_FORMAT_UNSUPPORTED"
+        );
+        assert!(!fx.args.evidence_dir.exists());
+    }
 }

@@ -158,6 +158,8 @@ struct Capture {
     completed_at: String,
     completed: bool,
     reason: String,
+    /// ARAS's own refusal to deliver (`FINAL_OUTPUT_MISSING`/`FINAL_OUTPUT_BLANK`).
+    delivery_refusal: Option<String>,
     /// `sha256-<hex>` and byte count of a re-read, index-matching final output.
     final_output: Option<(String, usize)>,
 }
@@ -213,6 +215,25 @@ fn read_capture(dir: &Path) -> Result<Capture, ExportError> {
             ExportError::CaptureFormat("capture index lacks native_outcome.completed".to_owned())
         })?;
     let reason = str_at(&index, "/native_outcome/reason")?.to_owned();
+    let delivery_refusal = match index.get("delivery_refusal") {
+        Some(Value::Null) => None,
+        Some(Value::String(code)) if is_opaque(code) => Some(code.clone()),
+        _ => {
+            return Err(ExportError::CaptureFormat(
+                "delivery_refusal is not null or a code".to_owned(),
+            ))
+        }
+    };
+    // Exact-attempt coverage holds only for an audit the capture owns from
+    // byte 0; an unbounded slice may include other attempts (SEMANTICS 68).
+    if index.pointer("/audit/origin").and_then(Value::as_str) != Some("capture_owned_directory")
+        || index.pointer("/audit/from_byte").and_then(Value::as_u64) != Some(0)
+    {
+        return Err(ExportError::CaptureFormat(
+            "audit is not capture-owned from byte 0; exact attempt coverage cannot be claimed"
+                .to_owned(),
+        ));
+    }
     let final_output = match str_at(&index, "/final_output/state")? {
         "absent" => None,
         _ => Some(final_output(dir, &index)?),
@@ -226,6 +247,7 @@ fn read_capture(dir: &Path) -> Result<Capture, ExportError> {
         completed_at,
         completed,
         reason,
+        delivery_refusal,
         final_output,
     })
 }
@@ -268,7 +290,8 @@ fn acceptance(claims: &[&str], scope: &str, property: &str) -> Value {
             "grounds": [],
             "limits": [
                 "Producer-side export of one ARAS capture; acceptance belongs to the task owner.",
-                "observed_at, recorded_at and artifact observation times are the capture completion time; the exporter reads no clock."
+                "observed_at, recorded_at and artifact observation times are the capture completion time; the exporter reads no clock.",
+                "producer.build names the exporter build; the capture itself was produced by the build named in its index (produced_by)."
             ],
             "source_unknowns": ["subject_ref", "subject_revision", "criterion_revision", "method_ref", "observer_id", "observed_at", "grounds"],
             "upstream_status": {"profile_ref": STATUS_PROFILE, "assessment": "unknown", "reason": "task_acceptance is not_assessed in capture index v3."},
@@ -303,7 +326,12 @@ fn records(cap: &Capture, args: &ExportArgs, commit: &str) -> Vec<(&'static str,
         })
     };
     let scope = format!("aras:{}", cap.task_id);
-    let native = json!({"authority": SERVICE, "value": if cap.completed { "completed" } else { "not_completed" }, "reason": cap.reason});
+    let native = match &cap.delivery_refusal {
+        Some(code) => json!({"authority": SERVICE, "value": "delivery_refused", "reason": code}),
+        None => {
+            json!({"authority": SERVICE, "value": if cap.completed { "completed" } else { "not_completed" }, "reason": cap.reason})
+        }
+    };
     let retention = json!({"policy_ref": args.retention_policy_ref, "expires_at": null});
     let artifact_key = cap.final_output.as_ref().map(|(digest, _)| json!({
         "authority": SERVICE, "namespace": cap.project_id,
