@@ -13,13 +13,20 @@
 //! What it refuses. A dirty or unknown build (the producer `build.commit` must
 //! be a real 40-hex commit), a capture that is not format 3 or not complete, a
 //! capture without its admitting authority, a final output whose bytes do not
-//! match the index, flags that do not match the profile's opaque-id pattern,
+//! match the index, a `measured_at` that is not an RFC 3339 UTC timestamp, a
+//! reason or refusal that is not a code (free text could carry a host path),
+//! flags that do not match the profile's opaque-id pattern,
 //! and an evidence directory that exists and is not empty.
 //!
 //! How it writes. All files go into a hidden sibling staging directory, which
 //! is then renamed onto the evidence directory in one step. A failed write
 //! leaves no partial evidence directory: the staging directory is removed,
-//! and if that removal fails the refusal names it.
+//! and if that removal fails the refusal names it. A process killed mid-write
+//! (for example by `SIGXFSZ` under `ulimit -f`, whose default action ends the
+//! process) cannot clean up: no evidence directory appears, but its
+//! `.<name>.export-<pid>` sibling stays and may be deleted by hand. A later
+//! export with another pid is not blocked by it; one that reuses the same pid
+//! is refused with `EVIDENCE_WRITE_FAILED` naming the sibling.
 //!
 //! What it never does. It reads no clock: every observation time is the
 //! capture's own completion time, so exporting the same capture twice yields
@@ -131,6 +138,26 @@ pub struct ExportSummary {
     pub files: Vec<(String, String)>,
 }
 
+/// A reason or refusal code as ARAS writes it (`Completed`,
+/// `ClaimedButAbsent`, `FINAL_OUTPUT_BLANK`): a letter, then letters, digits
+/// or `_`, at most 64 bytes. Free text, and so a host path, is refused.
+fn is_code(value: &str) -> bool {
+    let mut chars = value.chars();
+    value.len() <= 64
+        && chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// An RFC 3339 timestamp in UTC as ARAS writes it (`T` and `Z` upper case),
+/// a subset of the decoder's `date-time` format.
+fn is_utc_timestamp(value: &str) -> bool {
+    value.len() <= 64
+        && value.as_bytes().get(10) == Some(&b'T')
+        && value.ends_with('Z')
+        && time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+            .is_ok()
+}
+
 /// The profile's opaque-identifier rule.
 fn is_opaque(value: &str) -> bool {
     let mut chars = value.chars();
@@ -213,6 +240,11 @@ fn read_capture(dir: &Path) -> Result<Capture, ExportError> {
         }
     }
     let completed_at = str_at(&index, "/measured_at")?.to_owned();
+    if !is_utc_timestamp(&completed_at) {
+        return Err(ExportError::CaptureFormat(
+            "measured_at is not an RFC 3339 UTC timestamp".to_owned(),
+        ));
+    }
     let completed = index
         .pointer("/native_outcome/completed")
         .and_then(Value::as_bool)
@@ -220,9 +252,14 @@ fn read_capture(dir: &Path) -> Result<Capture, ExportError> {
             ExportError::CaptureFormat("capture index lacks native_outcome.completed".to_owned())
         })?;
     let reason = str_at(&index, "/native_outcome/reason")?.to_owned();
+    if !is_code(&reason) {
+        return Err(ExportError::CaptureFormat(
+            "native_outcome.reason is not a reason code".to_owned(),
+        ));
+    }
     let delivery_refusal = match index.get("delivery_refusal") {
         Some(Value::Null) => None,
-        Some(Value::String(code)) if is_opaque(code) => Some(code.clone()),
+        Some(Value::String(code)) if is_code(code) => Some(code.clone()),
         _ => {
             return Err(ExportError::CaptureFormat(
                 "delivery_refusal is not null or a code".to_owned(),
@@ -465,11 +502,7 @@ pub fn export(args: &ExportArgs, build: Build<'_>) -> Result<ExportSummary, Expo
     let cap = read_capture(&args.capture_dir)?;
     let mut frames = Vec::new();
     for (file, record) in records(&cap, args, build.commit) {
-        let bytes = serde_json::to_vec(&record).map_err(|e| ExportError::Write(e.to_string()))?;
-        if bytes.len() > MAX_FRAME_BYTES {
-            return Err(ExportError::FrameTooLarge(file, bytes.len()));
-        }
-        frames.push((file, bytes));
+        frames.push((file, frame(file, &record)?));
     }
     refuse_occupied(&args.evidence_dir, &frames)?;
     let staging = staging_dir(&args.evidence_dir)?;
@@ -552,6 +585,17 @@ fn staging_dir(evidence: &Path) -> Result<PathBuf, ExportError> {
     fs::create_dir(&staging)
         .map_err(|e| ExportError::Write(format!("{}: {e}", staging.display())))?;
     Ok(staging)
+}
+
+/// Serialize one record, refusing a frame the decoder would refuse. With
+/// codes capped at 64 bytes and ids at 256 a valid capture is not expected
+/// to reach the limit (not measured at the maxima); the check guards it.
+fn frame(file: &'static str, record: &Value) -> Result<Vec<u8>, ExportError> {
+    let bytes = serde_json::to_vec(record).map_err(|e| ExportError::Write(e.to_string()))?;
+    if bytes.len() > MAX_FRAME_BYTES {
+        return Err(ExportError::FrameTooLarge(file, bytes.len()));
+    }
+    Ok(bytes)
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), ExportError> {

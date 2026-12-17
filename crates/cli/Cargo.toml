@@ -32,7 +32,7 @@ sha2 = "0.11"
 thiserror = "2"
 # One RFC 3339 timestamp per receipt. Already in the workspace lock via
 # `arcana-core`; a receipt without a measurement time is undated evidence.
-time = { version = "0.3", features = ["formatting", "macros"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tokio = { version = "1", features = ["rt", "macros", "signal", "time", "sync"] }
 tokio-util = { version = "0.7", default-features = false }
 xdg = "3.0"

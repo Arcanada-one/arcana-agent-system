@@ -246,15 +246,14 @@ fn refuses_tampered_final_output() {
 }
 
 #[test]
-fn refuses_oversized_frame_and_writes_nothing() {
-    let mut big = index(Some(TEXT));
-    big["native_outcome"]["reason"] = json!("x".repeat(MAX_FRAME_BYTES));
-    let fx = fixture(&big, Some(TEXT));
+fn refuses_an_oversized_frame() {
+    let at_limit = json!("x".repeat(MAX_FRAME_BYTES - 2));
+    assert_eq!(frame(RUN_FILE, &at_limit).unwrap().len(), MAX_FRAME_BYTES);
+    let over = json!("x".repeat(MAX_FRAME_BYTES - 1));
     assert_eq!(
-        export(&fx.args, build()).unwrap_err().code(),
-        "OBSERVATION_FRAME_TOO_LARGE"
+        frame(RUN_FILE, &over),
+        Err(ExportError::FrameTooLarge(RUN_FILE, MAX_FRAME_BYTES + 1))
     );
-    assert!(!fx.args.evidence_dir.exists());
 }
 
 #[test]
@@ -378,4 +377,57 @@ fn refuses_a_directory_holding_a_foreign_file() {
         "keep"
     );
     assert!(!fx.args.evidence_dir.join(RUN_FILE).exists());
+}
+
+#[test]
+fn refuses_a_free_text_reason() {
+    for reason in [
+        "failed reading /home/dev/secret/file",
+        "/home/dev/secret",
+        "home/dev/secret",
+        "",
+        "Completed ",
+    ] {
+        let mut i = index(Some(TEXT));
+        i["native_outcome"]["reason"] = json!(reason);
+        let fx = fixture(&i, Some(TEXT));
+        assert_eq!(
+            export(&fx.args, build()).unwrap_err().code(),
+            "CAPTURE_FORMAT_UNSUPPORTED",
+            "{reason:?}"
+        );
+        assert!(!fx.args.evidence_dir.exists());
+    }
+    for reason in ["MaxTurns", "ClaimedButAbsent", "NoAction"] {
+        let mut i = index(Some(TEXT));
+        i["native_outcome"]["reason"] = json!(reason);
+        let fx = fixture(&i, Some(TEXT));
+        assert!(export(&fx.args, build()).is_ok(), "{reason}");
+    }
+}
+
+#[test]
+fn refuses_a_measured_at_the_decoder_would_refuse() {
+    for at in [
+        "yesterday",
+        "2026-12-17",
+        "2026-12-17 13:08:03Z",
+        "2026-12-17T13:08:03",
+        "2026-12-17T13:08:03+00:00",
+        "2026-12-17t13:08:03z",
+        "2026-13-17T13:08:03Z",
+    ] {
+        let mut i = index(Some(TEXT));
+        i["measured_at"] = json!(at);
+        let fx = fixture(&i, Some(TEXT));
+        assert_eq!(
+            export(&fx.args, build()).unwrap_err().code(),
+            "CAPTURE_FORMAT_UNSUPPORTED",
+            "{at}"
+        );
+        assert!(!fx.args.evidence_dir.exists());
+    }
+    let mut i = index(Some(TEXT));
+    i["measured_at"] = json!("2026-12-17T13:08:03Z");
+    assert!(export(&fixture(&i, Some(TEXT)).args, build()).is_ok());
 }
