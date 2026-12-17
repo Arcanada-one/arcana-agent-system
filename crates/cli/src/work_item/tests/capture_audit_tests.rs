@@ -211,6 +211,7 @@ fn finish(
             Some(capture.audit_offset()),
         ),
         &fixture.root,
+        &crate::work_item::test_authority::admitted_snapshot(&fixture.binding, &receipt.task_id),
     )
 }
 
@@ -249,7 +250,7 @@ fn assert_bundle(capture: &Capture, retained: &Retained, trace: &Trace) -> Value
     let sealed_path = capture.directory.join("audit.jsonl");
     let sealed = fs::read(&sealed_path).unwrap();
     assert_eq!(sealed, fs::read(capture.audit_path()).unwrap());
-    assert_eq!(index["format_version"], 2);
+    assert_eq!(index["format_version"], 3);
     assert_eq!(index["capture_complete"], true);
     assert_eq!(index["task_acceptance"], "not_assessed");
     assert_eq!(index["audit"]["path"], "audit.jsonl");
@@ -588,9 +589,27 @@ async fn changed_audit_trace_or_foreign_snapshot_cannot_publish_an_index() {
             fs::write(other.audit_path(), audit.bytes()).unwrap();
             let other_audit = other.retain_audit().unwrap();
             assert_eq!(other_audit.bytes(), audit.bytes());
-            capture.finish(&summary, &receipt, &trace, &other_audit)
+            capture.finish(
+                &summary,
+                &receipt,
+                &trace,
+                &other_audit,
+                &crate::work_item::test_authority::admitted_snapshot(
+                    &fixture.binding,
+                    &receipt.task_id,
+                ),
+            )
         } else {
-            capture.finish(&summary, &receipt, &trace, &audit)
+            capture.finish(
+                &summary,
+                &receipt,
+                &trace,
+                &audit,
+                &crate::work_item::test_authority::admitted_snapshot(
+                    &fixture.binding,
+                    &receipt.task_id,
+                ),
+            )
         };
         assert!(result.is_err(), "{mutation}");
         assert!(!capture.directory.join(INDEX).exists(), "{mutation}");

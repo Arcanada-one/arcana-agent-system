@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   load code) before the Model Connector client is built. `arcana
   authority-config` reports `work_item_authority: verification_route` when the
   file loads. CLI tests point `CREDENTIALS_DIRECTORY` away from the host file.
+- `--evidence-dir` captures write `capture-index.json` format version 3, which
+  adds `authority`: the nine non-secret facts of the verified task-run
+  authority that admitted the run (task, project, subject, contract digest,
+  issuer, audience, verifier pin, issued and current generation). No
+  instrument, token id or issuer lineage is recorded. A capture whose admitting
+  authority names another task or contract is refused and publishes no index.
+  `ReadinessReceipt/v1` is unchanged.
 
 ### Added
 

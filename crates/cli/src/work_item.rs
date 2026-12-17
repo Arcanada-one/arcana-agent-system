@@ -52,7 +52,7 @@ use arcana_core::contract::{
     check_reader_mode, verify_with, ContractBinding, ContractRefusal, ReaderMode,
 };
 use arcana_core::contract_authority::{
-    admit_then, AdmittedContract, AuthorityRefusal, WorkItemScope,
+    admit_then, AdmittedContract, AuthorityRefusal, VerifiedAuthoritySnapshot, WorkItemScope,
 };
 
 use crate::ground_truth::{self, GroundTruth};
@@ -61,6 +61,9 @@ use crate::receipt;
 use crate::run::{RunRequest, DONE_MARKER};
 
 mod capture;
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod test_authority;
 
 /// Everything `--work-item` adds to a headless run.
 pub struct WorkItemRequest {
@@ -361,7 +364,14 @@ where
         recorded_at: built.measured_at.clone(),
     };
     if let Some(capture) = capture {
-        return report_capture(&capture, &summary, &built, trace_sources, &root);
+        return report_capture(
+            &capture,
+            &summary,
+            &built,
+            trace_sources,
+            &root,
+            admitted.authority(),
+        );
     }
     let trace = learning_trace::build(&trace_sources, &summary, &root);
     match learning_trace::write(&root, &trace) {
@@ -405,12 +415,13 @@ fn finish_capture(
     receipt: &receipt::ReadinessReceipt,
     mut sources: learning_trace::Sources<'_>,
     root: &Path,
+    authority: &VerifiedAuthoritySnapshot,
 ) -> Result<(capture::Retained, learning_trace::Trace), String> {
     let audit = capture.retain_audit()?;
     sources.audit_path = audit.path().to_path_buf();
     sources.audit_offset = Some(audit.offset());
     let trace = learning_trace::build_from_audit_bytes(&sources, summary, root, audit.bytes())?;
-    let retained = capture.finish(summary, receipt, &trace, &audit)?;
+    let retained = capture.finish(summary, receipt, &trace, &audit, authority)?;
     Ok((retained, trace))
 }
 
@@ -422,8 +433,9 @@ fn report_capture(
     receipt: &receipt::ReadinessReceipt,
     sources: learning_trace::Sources<'_>,
     root: &Path,
+    authority: &VerifiedAuthoritySnapshot,
 ) -> i32 {
-    let retained = match finish_capture(capture, summary, receipt, sources, root) {
+    let retained = match finish_capture(capture, summary, receipt, sources, root, authority) {
         Ok((retained, _trace)) => retained,
         Err(err) => return refuse("EVIDENCE_CAPTURE_FAILED", &err),
     };

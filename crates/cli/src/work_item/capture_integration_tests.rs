@@ -18,6 +18,7 @@ use tempfile::TempDir;
 use crate::learning_trace;
 use crate::receipt;
 use crate::run::{execute_with_test_connector, RunRequest};
+use crate::work_item::test_authority;
 
 const TASK: &str = "synthetic-retention-task";
 const SEED: &[u8] = b"# Protected source fixture\n";
@@ -75,7 +76,38 @@ fn verify_retained_files(
 ) -> Value {
     let bytes = fs::read(&retained.index_path).unwrap();
     let index: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(index["format_version"], 2);
+    assert_eq!(index["format_version"], 3);
+    let authority = index["authority"].as_object().unwrap();
+    let mut keys: Vec<&str> = authority.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "audience",
+            "contract_digest",
+            "current_generation",
+            "issued_generation",
+            "issuer",
+            "project_id",
+            "subject_id",
+            "task_id",
+            "verifier_pin",
+        ]
+    );
+    assert_eq!(authority["task_id"], index["task_id"]);
+    assert_eq!(authority["contract_digest"], index["contract_digest"]);
+    assert_eq!(authority["project_id"], test_authority::PROJECT);
+    assert_eq!(authority["subject_id"], test_authority::SUBJECT);
+    assert_eq!(authority["issuer"], test_authority::ISSUER);
+    assert_eq!(authority["audience"], test_authority::AUDIENCE);
+    assert_eq!(authority["verifier_pin"], test_authority::PIN);
+    assert_eq!(authority["issued_generation"], test_authority::GENERATION);
+    assert_eq!(authority["current_generation"], test_authority::GENERATION);
+    // The instrument and the issuer's identity chain never reach the index.
+    let text = std::str::from_utf8(&bytes).unwrap();
+    for absent in ["jti", "instrument", "lineage", "principal", "incarnation"] {
+        assert!(!text.contains(absent), "{absent} in the capture index");
+    }
     assert_eq!(index["capture_complete"], true);
     assert_eq!(index["identity_scope"], "local_capture");
     assert_eq!(index["task_acceptance"], "not_assessed");
@@ -208,6 +240,7 @@ async fn capture_read(
             recorded_at: built.measured_at.clone(),
         },
         work,
+        &crate::work_item::test_authority::admitted_snapshot(&binding, TASK),
     )
     .unwrap();
     assert_eq!(trace.schema, "LearningTraceCandidate/v1");

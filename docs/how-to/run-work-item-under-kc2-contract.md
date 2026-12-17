@@ -120,7 +120,7 @@ capture directory and uses fixed filenames within it:
 | `readiness-receipt.json` | Unchanged `ReadinessReceipt/v1`, describing the original workspace and native outcome |
 | `learning-trace.json` | Unchanged `LearningTraceCandidate/v1`, referring to the retained receipt by its actual path and digest |
 | `audit.jsonl` | Exact bounded audit bytes from this capture's private execution journal; the trace is derived from this same snapshot |
-| `capture-index.json` | Local format version 2, capture identifier, task and contract references, original workspace commit (`worktree_sha`) when available, exact artifact sizes and SHA-256 digests, measured audit origin, native outcome and any delivery refusal |
+| `capture-index.json` | Local format version 3, capture identifier, task and contract references, original workspace commit (`worktree_sha`) when available, exact artifact sizes and SHA-256 digests, measured audit origin, native outcome, any delivery refusal, and `authority`: the task, project, subject, contract digest, issuer, audience, verifier pin and issued/current generation of the verified task-run authority that admitted the run. The instrument, its token id and the issuer's lineages are never written; the capture is refused, with no index, if that authority names another task or contract |
 
 The index is published last, through an exclusive link to its fully written
 bytes. Artifact files and directory entries are synced before a successful

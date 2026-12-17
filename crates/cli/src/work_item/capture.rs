@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcana_core::contract::digest_of;
+use arcana_core::contract_authority::VerifiedAuthoritySnapshot;
 use arcana_core::hooks::audit::AuditLog;
 use serde::Serialize;
 
@@ -115,7 +116,41 @@ struct AuditArtifact {
     origin: &'static str,
 }
 
+/// The task-run authority that admitted the captured run, copied only from the
+/// verified snapshot `admit_then` produced. The instrument, its token id and
+/// the issuer's lineages are never part of it; neither is a local clock
+/// reading, because the snapshot carries no verification time.
+#[derive(Serialize)]
+struct AuthorityRecord<'a> {
+    task_id: &'a str,
+    project_id: &'a str,
+    subject_id: &'a str,
+    contract_digest: &'a str,
+    issuer: &'a str,
+    audience: &'a str,
+    verifier_pin: &'a str,
+    issued_generation: u64,
+    current_generation: u64,
+}
+
+impl<'a> AuthorityRecord<'a> {
+    fn of(snapshot: &'a VerifiedAuthoritySnapshot) -> Self {
+        Self {
+            task_id: snapshot.task_id(),
+            project_id: snapshot.project_id(),
+            subject_id: snapshot.subject_id(),
+            contract_digest: snapshot.contract_digest(),
+            issuer: snapshot.issuer(),
+            audience: snapshot.audience(),
+            verifier_pin: snapshot.verifier_pin(),
+            issued_generation: snapshot.issued_generation(),
+            current_generation: snapshot.current_generation(),
+        }
+    }
+}
+
 /// A local file index, deliberately separate from the unchanged v1 receipts.
+/// Version 3 adds `authority`; versions 1 and 2 had no record of it.
 #[derive(Serialize)]
 struct Index<'a> {
     format_version: u8,
@@ -131,6 +166,7 @@ struct Index<'a> {
     worktree_sha: Option<&'a str>,
     trace_id: &'a str,
     native_outcome: &'a RunSection,
+    authority: AuthorityRecord<'a>,
     delivery_refusal: Option<&'static str>,
     final_output: FinalOutput,
     receipt: Artifact,
@@ -241,7 +277,15 @@ impl Capture {
         receipt: &ReadinessReceipt,
         trace: &Trace,
         audit: &RetainedAudit,
+        authority: &VerifiedAuthoritySnapshot,
     ) -> Result<Retained, String> {
+        if authority.task_id() != receipt.task_id
+            || authority.contract_digest() != receipt.contract_digest
+        {
+            return Err(
+                "the admitting authority does not name the captured task and contract".into(),
+            );
+        }
         let audit_artifact = self.check_audit(audit, trace, summary)?;
         // The existing trace builder reads the receipt from its retained
         // location. Refuse a broken join rather than publishing an index for
@@ -289,7 +333,7 @@ impl Capture {
             None
         };
         let index = Index {
-            format_version: 2,
+            format_version: 3,
             capture_id: &self.id,
             identity_scope: "local_capture",
             capture_complete: true,
@@ -302,6 +346,7 @@ impl Capture {
             worktree_sha: receipt.worktree.sha.as_deref(),
             trace_id: &trace.trace_id,
             native_outcome: &receipt.run,
+            authority: AuthorityRecord::of(authority),
             delivery_refusal,
             final_output,
             receipt: receipt_artifact,
@@ -558,7 +603,18 @@ mod tests {
             let (summary, receipt, binding) = fixture(root.path(), text);
             capture.write_receipt(&receipt).unwrap();
             let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
-            let retained = capture.finish(&summary, &receipt, &trace, &audit).unwrap();
+            let retained = capture
+                .finish(
+                    &summary,
+                    &receipt,
+                    &trace,
+                    &audit,
+                    &crate::work_item::test_authority::admitted_snapshot(
+                        &binding,
+                        &receipt.task_id,
+                    ),
+                )
+                .unwrap();
             assert_eq!(retained.delivery_refusal, Some(code));
             assert_eq!(verdict_of(&summary), (true, "Completed".into()));
             let index: serde_json::Value =
@@ -651,7 +707,15 @@ mod tests {
         capture.write_receipt(&receipt).unwrap();
         let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
         fs::create_dir(capture.directory.join(TRACE)).unwrap();
-        assert!(capture.finish(&summary, &receipt, &trace, &audit).is_err());
+        assert!(capture
+            .finish(
+                &summary,
+                &receipt,
+                &trace,
+                &audit,
+                &crate::work_item::test_authority::admitted_snapshot(&binding, &receipt.task_id),
+            )
+            .is_err());
         assert_eq!(
             fs::read(capture.directory.join(ANSWER)).unwrap(),
             b"Assessment\n"
@@ -669,12 +733,54 @@ mod tests {
         capture.write_receipt(&receipt).unwrap();
         let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
         fs::write(capture.directory.join(INDEX), b"preexisting index").unwrap();
-        assert!(capture.finish(&summary, &receipt, &trace, &audit).is_err());
+        assert!(capture
+            .finish(
+                &summary,
+                &receipt,
+                &trace,
+                &audit,
+                &crate::work_item::test_authority::admitted_snapshot(&binding, &receipt.task_id),
+            )
+            .is_err());
         assert_eq!(
             fs::read(capture.directory.join(INDEX)).unwrap(),
             b"preexisting index"
         );
         assert!(capture.directory.join(PENDING_INDEX).is_file());
+    }
+
+    #[test]
+    fn an_authority_for_another_task_or_contract_publishes_no_index() {
+        let other_bytes = r#"{"tools":{"allow":["read"]}}{"revisions":["other"]}"#;
+        let other_document: ContractDocument = serde_json::from_value(serde_json::json!({
+            "digest": digest_of(other_bytes.as_bytes()),
+            "canonical_bytes": other_bytes,
+        }))
+        .unwrap();
+        let other_binding = verify(&other_document.digest, &other_document).unwrap();
+        for case in ["task", "contract"] {
+            let root = TempDir::new().unwrap();
+            let parent = TempDir::new().unwrap();
+            let capture = Capture::prepare(parent.path(), root.path()).unwrap();
+            let (summary, receipt, binding) = fixture(root.path(), Some("Assessment"));
+            capture.write_receipt(&receipt).unwrap();
+            let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
+            let snapshot = if case == "task" {
+                crate::work_item::test_authority::admitted_snapshot(&binding, "another-task")
+            } else {
+                crate::work_item::test_authority::admitted_snapshot(
+                    &other_binding,
+                    &receipt.task_id,
+                )
+            };
+            let err = capture
+                .finish(&summary, &receipt, &trace, &audit, &snapshot)
+                .err()
+                .unwrap();
+            assert!(err.contains("admitting authority"), "{case}: {err}");
+            assert!(!capture.directory.join(INDEX).exists(), "{case}");
+            assert!(!capture.directory.join(ANSWER).exists(), "{case}");
+        }
     }
 
     #[test]
@@ -686,7 +792,15 @@ mod tests {
         let path = capture.write_receipt(&receipt).unwrap();
         let (trace, audit) = trace_for(&capture, root.path(), &summary, &receipt, &binding);
         fs::write(path, b"different receipt").unwrap();
-        assert!(capture.finish(&summary, &receipt, &trace, &audit).is_err());
+        assert!(capture
+            .finish(
+                &summary,
+                &receipt,
+                &trace,
+                &audit,
+                &crate::work_item::test_authority::admitted_snapshot(&binding, &receipt.task_id),
+            )
+            .is_err());
         assert!(!capture.directory.join(ANSWER).exists());
         assert!(!capture.directory.join(INDEX).exists());
     }
