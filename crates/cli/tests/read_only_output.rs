@@ -24,6 +24,11 @@ use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+/// An absolute credentials directory that holds no task-run authority file,
+/// so the run never reads this host's real composition-root file and never
+/// calls the production verification route.
+const NO_AUTHORITY_CONFIG: &str = "/nonexistent-aras-test-credentials";
+
 const TASK: &str = "00000000-0000-4000-8000-000000000014";
 const SEED: &[u8] = b"# Protected public-source fixture\n";
 const ANSWER: &str = "README.md: inspected fixture.\nНеизвестное отмечено.  \n";
@@ -248,6 +253,7 @@ async fn selecting_evidence_does_not_bypass_authority_or_create_a_capture() {
         .unwrap()
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", &key)
         .args(["run", "--cwd"])

@@ -3,10 +3,11 @@
 //! `arcana authority-config` finds the file the way the composition root will
 //! ([`arcana_connectors::task_run_authority_config::locate`]), loads it and the
 //! instrument it names under the credential-file policy, and prints one JSON
-//! observation. It makes no network call and no verify call, and it does not
-//! change what `arcana run --work-item` uses: that path still refuses with the
-//! unavailable authority until the swap-in lands. A host operator runs it to
-//! learn whether the file is ready, before that swap-in and without a task.
+//! observation. It makes no network call and no verify call. `arcana run
+//! --work-item` loads the same file the same way: when it loads, the run asks
+//! the verification route named here; when it is refused, the run refuses with
+//! `CONTRACT_AUTHORITY_UNAVAILABLE`. A host operator runs it to learn which of
+//! the two a run on this host will meet, without a task.
 //!
 //! The observation never carries the instrument or a parser message. On
 //! success it names the verify endpoint and the public trust values (issuer,
@@ -34,12 +35,12 @@ pub fn observe(path: &Path) -> (Value, i32) {
         "schema": SCHEMA,
         "path": path.to_string_lossy(),
         "verify_call": "not_made",
-        "work_item_authority": "unavailable",
     });
     let mut observation = base;
     let extra = match task_run_authority_config::load(path) {
         Ok(setup) => json!({
             "state": "loaded",
+            "work_item_authority": "verification_route",
             "endpoint": setup.client.endpoint().as_str(),
             "issuer": setup.trust.issuer,
             "audience": setup.trust.audience,
@@ -47,6 +48,7 @@ pub fn observe(path: &Path) -> (Value, i32) {
         }),
         Err(error) => json!({
             "state": "refused",
+            "work_item_authority": "unavailable",
             "code": error.code(),
             "file_code": file_code(&error),
         }),
@@ -112,7 +114,7 @@ mod tests {
         assert_eq!(observation["audience"], "urn:example:task-run-authority");
         assert_eq!(observation["verifier_pin"], "stub-pin");
         assert_eq!(observation["verify_call"], "not_made");
-        assert_eq!(observation["work_item_authority"], "unavailable");
+        assert_eq!(observation["work_item_authority"], "verification_route");
         let printed = observation.to_string();
         assert!(!printed.contains(INSTRUMENT));
         assert!(!printed.contains("incarnation:example"));
@@ -126,6 +128,7 @@ mod tests {
         assert_eq!(observation["state"], "refused");
         assert_eq!(observation["code"], "TASK_RUN_AUTHORITY_CONFIG_FILE");
         assert_eq!(observation["file_code"], "CREDENTIAL_FILE_MISSING");
+        assert_eq!(observation["work_item_authority"], "unavailable");
         assert!(observation.get("issuer").is_none());
     }
 

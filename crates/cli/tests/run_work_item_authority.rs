@@ -11,6 +11,11 @@ use tempfile::TempDir;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+/// An absolute credentials directory that holds no task-run authority file,
+/// so the run never reads this host's real composition-root file and never
+/// calls the production verification route.
+const NO_AUTHORITY_CONFIG: &str = "/nonexistent-aras-test-credentials";
+
 const TASK: &str = "6aaa720c-233e-4f84-bcd5-b8770e93aef0";
 
 async fn untrusted_claims_refuse_before_provider(claims: serde_json::Value, http_source: bool) {
@@ -64,6 +69,7 @@ async fn untrusted_claims_refuse_before_provider(claims: serde_json::Value, http
     command
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", &key)
         .args(["run", "--cwd"])

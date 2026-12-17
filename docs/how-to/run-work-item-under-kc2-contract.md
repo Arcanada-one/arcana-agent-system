@@ -7,16 +7,28 @@ contract, not from `--prompt`. By default the run writes a readiness receipt to
 directory retains a separate capture for each run. Neither path changes the
 work item's own status.
 
-## Current authority limitation
+## Where authority comes from
 
-The shipped task-run authority provider is unavailable. A work item with a
-valid contract digest currently refuses with `CONTRACT_AUTHORITY_UNAVAILABLE`
-before constructing the Model Connector client. A local contract file, Argana
-HTTP response, task revision or KB-reader service token cannot override this.
-The intended steps below become executable only after the existing Auth/KC
-owners publish a purpose-correct task-run instrument and ARAS mounts its
-authenticated verifier and current-generation source. No configuration flag
-can supply an issuer grant.
+At the authority step the run reads the protected composition-root file
+`aras-task-run-authority.json`: `$CREDENTIALS_DIRECTORY/aras-task-run-authority.json`
+under systemd `LoadCredential=`, otherwise `/etc/arcanada/aras-task-run-authority.json`.
+It names the Auth Arcana root, the pinned issuer, audience and verifier pin, the
+executor subject, and the file holding the short-lived task-run instrument.
+`arcana authority-config` shows whether this host's file loads.
+
+- File loads: the run asks Auth Arcana's task-run verification route to verify
+  the instrument against this task, Muneral's project, the pinned subject and
+  the contract digest. Only a verified answer that also passes the local
+  checks below admits the run; every route refusal is printed with its code.
+- File absent or refused: the run refuses with `CONTRACT_AUTHORITY_UNAVAILABLE`
+  and the load code (for example `TASK_RUN_AUTHORITY_CONFIG_FILE`), never a
+  path or value, before constructing the Model Connector client.
+
+A local contract file, Argana HTTP response, task revision or KB-reader service
+token cannot replace the instrument, and no flag or environment path can point
+the run at another configuration file. An instrument is minted for one task,
+subject and contract digest by the Auth/KC owners; an expired or mismatched one
+refuses.
 
 This admission boundary checks task/project/subject, independent issuer and
 current generation through a trusted provider. Synthetic positive tests prove

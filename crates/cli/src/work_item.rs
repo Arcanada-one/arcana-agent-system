@@ -24,8 +24,13 @@
 //!
 //! 4. Authenticate task/project/subject, independent issuer and current
 //!    generation through a trusted task-run authority provider. A digest or
-//!    Argana source label is not authority. The production mapping is absent:
-//!    fail closed before constructing the Model Connector client.
+//!    Argana source label is not authority. The provider is the
+//!    [`TaskRunAuthorityClient`](arcana_connectors::task_run_authority::TaskRunAuthorityClient)
+//!    built from the protected composition-root file
+//!    ([`task_run_authority_config::locate`]); the subject is the one pinned
+//!    there, the project is Muneral's. A file that is absent or fails to load
+//!    refuses with `CONTRACT_AUTHORITY_UNAVAILABLE` (the load code is printed,
+//!    never a path or value), before the Model Connector client is built.
 //! 5. Only an admitted continuation may run with the contract's allowlist in
 //!    the permission cascade and write a readiness receipt. Effect-time
 //!    revocation fencing remains a separate, unsupported runtime gate.
@@ -42,11 +47,12 @@ use arcana_connectors::contract_source::{
     ArganaContractClient, ContractSource, FileContractSource,
 };
 use arcana_connectors::muneral::{MuneralClient, WorkItem, WorkItemReadiness};
+use arcana_connectors::task_run_authority_config;
 use arcana_core::contract::{
     check_reader_mode, verify_with, ContractBinding, ContractRefusal, ReaderMode,
 };
 use arcana_core::contract_authority::{
-    admit_then, AdmittedContract, UnavailableContractAuthority, WorkItemScope,
+    admit_then, AdmittedContract, AuthorityRefusal, WorkItemScope,
 };
 
 use crate::ground_truth::{self, GroundTruth};
@@ -141,17 +147,30 @@ async fn run_async(request: WorkItemRequest) -> i32 {
 
     // A matching hash proves bytes, not permission. Neither local file claims,
     // Muneral task revision nor the KB-reader M2M token provides task-run
-    // authority. No purpose-correct production adapter is published yet.
+    // authority: only the verification route, reached through the client the
+    // composition root builds from its protected file.
+    let setup = match task_run_authority_config::load(&task_run_authority_config::locate()) {
+        Ok(setup) => setup,
+        Err(err) => {
+            return refuse(
+                AuthorityRefusal::Unavailable.code(),
+                &format!(
+                    "task-run authority configuration not loaded ({})",
+                    err.code()
+                ),
+            )
+        }
+    };
     let scope = WorkItemScope {
         task_id: request.id.clone(),
         project_id: item.project_id.clone(),
-        subject_id: None,
+        subject_id: Some(setup.subject_id.clone()),
     };
     match admit_then(
         binding,
         &scope,
-        &UnavailableContractAuthority,
-        None,
+        &setup.client,
+        Some(&setup.trust),
         |admitted| execute_admitted(request, item, source, admitted),
     )
     .await
@@ -660,7 +679,8 @@ mod first_a_tests {
     };
     use arcana_core::contract::{digest_of, verify, ContractDocument as CoreContractDocument};
     use arcana_core::contract_authority::{
-        AuthenticatedContractAuthority, AuthorityRefusal, AuthorityTrust, ContractAuthorityProvider,
+        AuthenticatedContractAuthority, AuthorityRefusal, AuthorityTrust,
+        ContractAuthorityProvider, UnavailableContractAuthority,
     };
     use async_trait::async_trait;
     use serde_json::json;

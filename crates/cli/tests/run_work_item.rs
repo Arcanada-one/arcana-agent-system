@@ -26,6 +26,11 @@ const PROJECTION: &str = "Role: reviewer. Deliverable: one review note.";
 /// under test.
 use arcana_core::contract::digest_of;
 
+/// An absolute credentials directory that holds no task-run authority file,
+/// so the run never reads this host's real composition-root file and never
+/// calls the production verification route.
+const NO_AUTHORITY_CONFIG: &str = "/nonexistent-aras-test-credentials";
+
 fn key_file(dir: &TempDir) -> std::path::PathBuf {
     let path = dir.path().join("muneral.key");
     std::fs::write(&path, "mun_sk_test\n").unwrap();
@@ -79,6 +84,7 @@ async fn a_successful_response_for_another_task_is_refused_before_readiness_or_l
         .unwrap()
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])
@@ -126,6 +132,7 @@ async fn a_work_item_without_a_contract_digest_is_refused_before_any_model_call(
         .unwrap()
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])
@@ -166,6 +173,7 @@ async fn a_contract_whose_bytes_do_not_hash_to_the_digest_is_refused_before_any_
         .unwrap()
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])
@@ -202,6 +210,7 @@ async fn a_contract_the_source_does_not_hold_is_a_not_found_not_a_mismatch() {
         .unwrap()
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])
@@ -230,6 +239,7 @@ async fn with_no_contract_source_configured_the_run_says_what_would_fix_it() {
         .env_remove("ARCANA_MC_TOKEN")
         .env_remove("ARCANA_ARGANA_URL")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])
@@ -259,6 +269,7 @@ async fn an_unsupported_contract_profile_is_refused_before_any_contract_source_i
         .env_remove("ARCANA_MC_TOKEN")
         .env_remove("ARCANA_ARGANA_URL")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])
@@ -300,6 +311,7 @@ async fn a_strict_profile_binding_prints_the_reader_line() {
         .unwrap()
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])
@@ -335,6 +347,7 @@ async fn a_foreign_work_item_is_refused_with_the_servers_reason() {
         .unwrap()
         .env_remove("ARCANA_MC_TOKEN")
         .env("XDG_STATE_HOME", state.path())
+        .env("CREDENTIALS_DIRECTORY", NO_AUTHORITY_CONFIG)
         .env("ARCANA_MUNERAL_URL", format!("{}/api/v1", server.uri()))
         .env("ARCANA_MUNERAL_KEY_FILE", key_file(&keys))
         .args(["run", "--cwd"])

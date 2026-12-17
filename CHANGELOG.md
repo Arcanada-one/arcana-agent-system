@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `arcana run --work-item` now takes task-run authority from the composition
+  root: it loads `aras-task-run-authority.json` with `locate`/`load` and passes
+  the `TaskRunAuthorityClient`, its pinned trust and its subject to
+  `admit_then`, in place of `UnavailableContractAuthority`. An absent or
+  refused file still refuses with `CONTRACT_AUTHORITY_UNAVAILABLE` (plus the
+  load code) before the Model Connector client is built. `arcana
+  authority-config` reports `work_item_authority: verification_route` when the
+  file loads. CLI tests point `CREDENTIALS_DIRECTORY` away from the host file.
+
 ### Added
 
 - `arcana authority-config`, a hidden operator command that checks this
@@ -17,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   credential-file reason. Exit 0 when loaded, 1 when refused.
   - It makes no network call and no verify call.
   - It never prints the instrument or the subject.
-  - `arcana work-item run` still refuses with the unavailable authority.
+  - At the time it shipped, `arcana run --work-item` still refused with the
+    unavailable authority (see Changed above).
 - `arcana_connectors::task_run_authority_config::locate`, which gives the
   path the composition root reads.
   - It is `$CREDENTIALS_DIRECTORY/aras-task-run-authority.json` when systemd

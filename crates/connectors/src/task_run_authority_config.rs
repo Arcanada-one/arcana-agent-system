@@ -44,11 +44,12 @@
 //!   `LoadCredential=aras-task-run-authority.json:...` puts it.
 //! - Otherwise it is [`DEFAULT_CONFIG_PATH`], under `/etc/arcanada`.
 //!
-//! ## Deferred
+//! ## Where the result goes
 //!
-//! - Wiring the result into the run, which keeps
-//!   [`arcana_core::contract_authority::UnavailableContractAuthority`] until
-//!   the verification route is live.
+//! - `arcana run --work-item` loads this file at its authority step and hands
+//!   the client, the trust and the subject to `admit_then`. A load refusal
+//!   there is `CONTRACT_AUTHORITY_UNAVAILABLE`; it is never replaced by a
+//!   default provider.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
