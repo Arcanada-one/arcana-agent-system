@@ -72,6 +72,7 @@ impl ModelConnector for FakeModelConnector {
                 output_tokens: 7,
                 total_tokens: 18,
                 cost_usd: CANNED_COST_USD,
+                ..Usage::default()
             },
             latency_ms: 5,
             status: "success".into(),

@@ -457,7 +457,7 @@ pub struct ConnectorResponse {
 }
 
 /// Token / cost accounting attached to every response.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 pub struct Usage {
     #[serde(rename = "inputTokens")]
     pub input_tokens: u64,
@@ -467,6 +467,46 @@ pub struct Usage {
     pub total_tokens: u64,
     #[serde(rename = "costUsd")]
     pub cost_usd: f64,
+    /// Tokens served from prompt cache when reported by the upstream provider.
+    /// `None` means `NOT_MEASURED` (never coerced to `0`).
+    #[serde(
+        default,
+        rename = "cacheReadTokens",
+        alias = "cache_read_input_tokens",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cache_read_tokens: Option<u64>,
+    /// Tokens written into prompt cache when reported by the upstream provider.
+    /// `None` means `NOT_MEASURED` (never coerced to `0`).
+    #[serde(
+        default,
+        rename = "cacheWriteTokens",
+        alias = "cache_creation_input_tokens",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cache_write_tokens: Option<u64>,
+}
+
+impl Usage {
+    /// Convert this wire usage envelope into a [`crate::cost::NormalizedTokenUsage`].
+    ///
+    /// Model Connector's unified `inputTokens` represents total input tokens;
+    /// `uncached_input_tokens` subtracts any reported cache read/write tokens,
+    /// and absent cache counters stay `None` (`NOT_MEASURED`).
+    #[must_use]
+    pub fn to_normalized(&self) -> crate::cost::NormalizedTokenUsage {
+        let uncached = self
+            .input_tokens
+            .saturating_sub(self.cache_read_tokens.unwrap_or(0))
+            .saturating_sub(self.cache_write_tokens.unwrap_or(0));
+        crate::cost::NormalizedTokenUsage {
+            total_input_tokens: self.input_tokens,
+            uncached_input_tokens: uncached,
+            cache_read_tokens: self.cache_read_tokens,
+            cache_write_tokens: self.cache_write_tokens,
+            output_tokens: self.output_tokens,
+        }
+    }
 }
 
 /// Logical-error payload carried inside a connector response whose `status` is

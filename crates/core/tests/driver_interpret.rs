@@ -35,6 +35,7 @@ fn response_with(result: &str) -> ConnectorResponse {
             output_tokens: 1,
             total_tokens: 2,
             cost_usd: 0.0,
+            ..Usage::default()
         },
         latency_ms: 1,
         status: "success".to_string(),

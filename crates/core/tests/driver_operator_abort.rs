@@ -90,6 +90,7 @@ fn priced(result: &str) -> ConnectorResponse {
         output_tokens: 40,
         total_tokens: 160,
         cost_usd: 0.004_121,
+        ..Usage::default()
     };
     reply
 }

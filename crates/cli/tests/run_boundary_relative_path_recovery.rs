@@ -207,6 +207,7 @@ impl ModelConnector for RelativePathModel {
                 output_tokens: 1,
                 total_tokens: 2,
                 cost_usd: 0.0,
+                ..Usage::default()
             },
             latency_ms: 0,
             status: "success".to_owned(),

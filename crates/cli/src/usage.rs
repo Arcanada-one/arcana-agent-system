@@ -16,7 +16,9 @@
 
 use std::fmt::Write as _;
 
-use arcana_core::cost::CostSnapshot;
+use arcana_core::cost::{
+    format_optional_counter, format_optional_ratio, CostSnapshot, NOT_MEASURED,
+};
 
 /// Convert integer micros to USD for display.
 ///
@@ -38,12 +40,78 @@ const MICROS_PER_USD: f64 = 1_000_000.0;
 /// one running total), which means a raw snapshot is CUMULATIVE. Reporting
 /// that as "this turn" would overstate every turn after the first, so the
 /// per-turn line is a delta.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(from = "TurnSpendWire")]
 pub struct TurnSpend {
+    /// Legacy alias for [`Self::total_input_tokens`].
     pub tokens_in: u64,
+    /// Normalized total input tokens for this turn.
+    pub total_input_tokens: u64,
+    /// Uncached input tokens for this turn.
+    pub uncached_input_tokens: u64,
+    /// Cache-read input tokens for this turn (`None` = `NOT_MEASURED`).
+    pub cache_read_tokens: Option<u64>,
+    /// Cache-write input tokens for this turn (`None` = `NOT_MEASURED`).
+    pub cache_write_tokens: Option<u64>,
+    /// Legacy alias for [`Self::output_tokens`].
     pub tokens_out: u64,
+    /// Output tokens for this turn.
+    pub output_tokens: u64,
     pub cost_usd_micros: u64,
     pub calls: u64,
+}
+
+#[derive(serde::Deserialize)]
+struct TurnSpendWire {
+    #[serde(default)]
+    tokens_in: u64,
+    #[serde(default)]
+    total_input_tokens: Option<u64>,
+    #[serde(default)]
+    uncached_input_tokens: Option<u64>,
+    #[serde(default)]
+    cache_read_tokens: Option<u64>,
+    #[serde(default)]
+    cache_write_tokens: Option<u64>,
+    #[serde(default)]
+    tokens_out: u64,
+    #[serde(default)]
+    output_tokens: Option<u64>,
+    #[serde(default)]
+    cost_usd_micros: u64,
+    #[serde(default)]
+    calls: u64,
+}
+
+impl From<TurnSpendWire> for TurnSpend {
+    fn from(wire: TurnSpendWire) -> Self {
+        let total_input_tokens = wire.total_input_tokens.unwrap_or(wire.tokens_in);
+        let uncached_input_tokens = wire.uncached_input_tokens.unwrap_or_else(|| {
+            total_input_tokens
+                .saturating_sub(wire.cache_read_tokens.unwrap_or(0))
+                .saturating_sub(wire.cache_write_tokens.unwrap_or(0))
+        });
+        let output_tokens = wire.output_tokens.unwrap_or(wire.tokens_out);
+        Self {
+            tokens_in: total_input_tokens,
+            total_input_tokens,
+            uncached_input_tokens,
+            cache_read_tokens: wire.cache_read_tokens,
+            cache_write_tokens: wire.cache_write_tokens,
+            tokens_out: output_tokens,
+            output_tokens,
+            cost_usd_micros: wire.cost_usd_micros,
+            calls: wire.calls,
+        }
+    }
+}
+
+fn delta_optional(before: Option<u64>, after: Option<u64>) -> Option<u64> {
+    match (before, after) {
+        (Some(b), Some(a)) => Some(a.saturating_sub(b)),
+        (None, Some(a)) => Some(a),
+        (_, None) => None,
+    }
 }
 
 impl TurnSpend {
@@ -54,14 +122,33 @@ impl TurnSpend {
     /// near `u64::MAX` that would look like a catastrophic charge.
     #[must_use]
     pub fn between(before: &CostSnapshot, after: &CostSnapshot) -> Self {
+        let total_input_tokens = after
+            .total_input_tokens
+            .max(after.total_tokens_in)
+            .saturating_sub(before.total_input_tokens.max(before.total_tokens_in));
+        let uncached_input_tokens = after
+            .uncached_input_tokens
+            .saturating_sub(before.uncached_input_tokens);
+        let cache_read_tokens = delta_optional(before.cache_read_tokens, after.cache_read_tokens);
+        let cache_write_tokens =
+            delta_optional(before.cache_write_tokens, after.cache_write_tokens);
+        let output_tokens = after
+            .output_tokens
+            .max(after.total_tokens_out)
+            .saturating_sub(before.output_tokens.max(before.total_tokens_out));
+        let cost_usd_micros = after
+            .cost_usd_micros
+            .max(after.total_cost_usd_micros)
+            .saturating_sub(before.cost_usd_micros.max(before.total_cost_usd_micros));
         Self {
-            tokens_in: after.total_tokens_in.saturating_sub(before.total_tokens_in),
-            tokens_out: after
-                .total_tokens_out
-                .saturating_sub(before.total_tokens_out),
-            cost_usd_micros: after
-                .total_cost_usd_micros
-                .saturating_sub(before.total_cost_usd_micros),
+            tokens_in: total_input_tokens,
+            total_input_tokens,
+            uncached_input_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+            tokens_out: output_tokens,
+            output_tokens,
+            cost_usd_micros,
             calls: after.total_calls.saturating_sub(before.total_calls),
         }
     }
@@ -70,29 +157,62 @@ impl TurnSpend {
     pub fn cost_usd(&self) -> f64 {
         micros_to_usd(self.cost_usd_micros)
     }
+
+    /// Fraction of this turn's input tokens served from prompt cache.
+    /// Returns `None` (`NOT_MEASURED`) when cache reads were not measured or
+    /// `total_input_tokens == 0`.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn cache_hit_ratio(&self) -> Option<f64> {
+        let read = self.cache_read_tokens?;
+        if self.total_input_tokens == 0 {
+            return None;
+        }
+        Some(read as f64 / self.total_input_tokens as f64)
+    }
+
+    /// Render `cache_read_tokens` or [`NOT_MEASURED`].
+    #[must_use]
+    pub fn format_cache_read(&self) -> String {
+        format_optional_counter(self.cache_read_tokens)
+    }
+
+    /// Render `cache_write_tokens` or [`NOT_MEASURED`].
+    #[must_use]
+    pub fn format_cache_write(&self) -> String {
+        format_optional_counter(self.cache_write_tokens)
+    }
+
+    /// Render [`Self::cache_hit_ratio`] or [`NOT_MEASURED`].
+    #[must_use]
+    pub fn format_cache_hit_ratio(&self) -> String {
+        format_optional_ratio(self.cache_hit_ratio())
+    }
 }
 
 /// A zero snapshot — the session's starting point, before any turn has run.
 #[must_use]
 pub fn zero_snapshot() -> CostSnapshot {
-    CostSnapshot {
-        total_tokens_in: 0,
-        total_tokens_out: 0,
-        total_cost_usd_micros: 0,
-        total_calls: 0,
-    }
+    CostSnapshot::from_totals(0, 0, 0, 0)
 }
 
 /// Render the per-turn spend line.
 ///
 /// Six decimal places because a single cheap call can cost well under a cent,
 /// and rounding it to `$0.00` would tell the operator their spend is free.
+/// Unmeasured cache fields render explicitly as `NOT_MEASURED`, never `0`.
 #[must_use]
 pub fn turn_line(turn: &TurnSpend, session_total_micros: u64) -> String {
+    let cache_segment = match (turn.cache_read_tokens, turn.cache_hit_ratio()) {
+        (Some(read), Some(ratio)) => format!(" ({read} cached, {:.1}% hit)", ratio * 100.0),
+        (Some(read), None) => format!(" ({read} cached)"),
+        (None, _) => format!(" (cache: {NOT_MEASURED})"),
+    };
     format!(
-        "[{} in / {} out tokens · ${:.6} this turn · ${:.6} session]",
-        turn.tokens_in,
-        turn.tokens_out,
+        "[{} in{} / {} out tokens · ${:.6} this turn · ${:.6} session]",
+        turn.total_input_tokens,
+        cache_segment,
+        turn.output_tokens,
         turn.cost_usd(),
         micros_to_usd(session_total_micros),
     )
@@ -640,12 +760,7 @@ mod tests {
     }
 
     fn snap(tin: u64, tout: u64, micros: u64, calls: u64) -> CostSnapshot {
-        CostSnapshot {
-            total_tokens_in: tin,
-            total_tokens_out: tout,
-            total_cost_usd_micros: micros,
-            total_calls: calls,
-        }
+        CostSnapshot::from_totals(tin, tout, micros, calls)
     }
 
     #[test]
@@ -691,5 +806,44 @@ mod tests {
         let line = turn_line(&turn, 3_000);
         assert!(line.contains("0.002000"), "turn cost missing: {line}");
         assert!(line.contains("0.003000"), "session total missing: {line}");
+        assert!(
+            line.contains("NOT_MEASURED"),
+            "missing cache fields must render NOT_MEASURED: {line}"
+        );
+    }
+
+    #[test]
+    fn turn_spend_reports_normalized_cache_hit_ratio_and_not_measured_when_absent() {
+        let before = super::zero_snapshot();
+        let after = CostSnapshot {
+            total_tokens_in: 100_000,
+            total_input_tokens: 100_000,
+            uncached_input_tokens: 10_000,
+            cache_read_tokens: Some(90_000),
+            cache_write_tokens: Some(0),
+            total_tokens_out: 500,
+            output_tokens: 500,
+            total_cost_usd_micros: 15_000,
+            cost_usd_micros: 15_000,
+            total_calls: 1,
+        };
+        let turn = TurnSpend::between(&before, &after);
+        assert_eq!(turn.total_input_tokens, 100_000);
+        assert_eq!(turn.uncached_input_tokens, 10_000);
+        assert_eq!(turn.cache_read_tokens, Some(90_000));
+        assert_eq!(turn.cache_write_tokens, Some(0));
+        assert!((turn.cache_hit_ratio().unwrap() - 0.90).abs() < 1e-12);
+        let line = turn_line(&turn, 15_000);
+        assert!(line.contains("90000 cached, 90.0% hit"), "line was: {line}");
+
+        let legacy_json =
+            r#"{"tokens_in": 500, "tokens_out": 100, "cost_usd_micros": 250, "calls": 1}"#;
+        let legacy: TurnSpend = serde_json::from_str(legacy_json).expect("legacy TurnSpend parses");
+        assert_eq!(legacy.total_input_tokens, 500);
+        assert_eq!(legacy.uncached_input_tokens, 500);
+        assert_eq!(legacy.cache_read_tokens, None);
+        assert_eq!(legacy.cache_write_tokens, None);
+        assert_eq!(legacy.format_cache_read(), "NOT_MEASURED");
+        assert_eq!(legacy.format_cache_write(), "NOT_MEASURED");
     }
 }

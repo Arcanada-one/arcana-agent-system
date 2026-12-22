@@ -692,12 +692,7 @@ pub(crate) mod tests {
                 tool_calls_attempted: calls,
                 tool_calls_denied: 0,
                 executed_tools,
-                cost: CostSnapshot {
-                    total_tokens_in: 10,
-                    total_tokens_out: 2,
-                    total_cost_usd_micros: 9045,
-                    total_calls: 3,
-                },
+                cost: CostSnapshot::from_totals(10, 2, 9045, 3),
                 selected_models: vec!["m".to_owned()],
                 first_dispatch_observation: None,
                 compactions: 0,

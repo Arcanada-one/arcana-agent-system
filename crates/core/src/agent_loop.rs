@@ -2322,11 +2322,9 @@ No other markup is executed, whatever your training says. \
         }
         match self.connector.execute(req).await {
             Ok(resp) => {
-                // `record_llm_call` takes u32; `Usage` fields are u64 — saturate.
-                let tokens_in = u32::try_from(resp.usage.input_tokens).unwrap_or(u32::MAX);
-                let tokens_out = u32::try_from(resp.usage.output_tokens).unwrap_or(u32::MAX);
+                let normalized = resp.usage.to_normalized();
                 self.cost
-                    .record_llm_call(&resp.model, tokens_in, tokens_out, resp.usage.cost_usd);
+                    .record_normalized_usage(&resp.model, &normalized, resp.usage.cost_usd);
                 Ok(resp)
             }
             Err(error) => Err(error),

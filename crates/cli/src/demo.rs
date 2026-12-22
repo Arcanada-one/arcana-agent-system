@@ -830,6 +830,7 @@ fn canned_response(result: &str, cost_usd: f64) -> ConnectorResponse {
             output_tokens: 5,
             total_tokens: 8,
             cost_usd,
+            ..Usage::default()
         },
         latency_ms: 1,
         status: "success".to_owned(),

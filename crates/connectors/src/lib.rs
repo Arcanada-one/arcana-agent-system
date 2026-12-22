@@ -12,6 +12,7 @@
 //! composition root is a separate follow-up.
 
 pub mod auth_arcana;
+pub mod cache_usage;
 pub mod contract_source;
 pub mod coworker;
 mod credential_file;

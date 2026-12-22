@@ -607,6 +607,7 @@ mod tests {
                 output_tokens: 10,
                 total_tokens: 20,
                 cost_usd: 0.001,
+                ..Usage::default()
             },
             latency_ms: 1,
             status: "success".into(),

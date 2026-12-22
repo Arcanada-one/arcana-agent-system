@@ -94,6 +94,7 @@ impl ModelConnector for ContractEnforcingConnector {
                 output_tokens: 5,
                 total_tokens: 8,
                 cost_usd: 0.0,
+                ..Usage::default()
             },
             latency_ms: 1,
             status: "success".to_string(),
