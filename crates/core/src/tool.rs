@@ -213,6 +213,21 @@ impl ToolDispatcher {
         self.tools.is_empty()
     }
 
+    /// Return canonically sorted metadata schemas for all registered tools.
+    ///
+    /// Exposes only read-only schema descriptors (never the underlying
+    /// [`Tool`] implementations), sorted deterministically by tool name so
+    /// prompt prefixes remain byte-identical across runs.
+    #[must_use]
+    pub fn sorted_tool_schemas(&self) -> Vec<crate::prompt_prefix::ToolSchemaEntry> {
+        let schemas = self
+            .tools
+            .values()
+            .map(|tool| crate::prompt_prefix::ToolSchemaEntry::from_tool(tool.as_ref()))
+            .collect();
+        crate::prompt_prefix::sort_tool_schemas(schemas)
+    }
+
     /// Resolve a tool inside the fused executor/schema boundary.
     ///
     /// External callers cannot obtain the raw registered implementation:

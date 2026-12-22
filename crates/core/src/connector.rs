@@ -291,6 +291,12 @@ pub struct ExecuteRequest {
         rename = "firstDispatchMeasurement"
     )]
     pub first_dispatch_measurement: Option<FirstDispatchMeasurementV0>,
+    /// Explicit cache-control breakpoint hint for the static prompt prefix.
+    #[serde(skip_serializing_if = "Option::is_none", rename = "cacheControl")]
+    pub cache_control: Option<crate::prompt_prefix::CacheControl>,
+    /// Stable prompt-cache routing key bound to the immutable Zone 1 prefix.
+    #[serde(skip_serializing_if = "Option::is_none", rename = "promptCacheKey")]
+    pub prompt_cache_key: Option<String>,
     /// The intent this request belongs to, sent as the [`IDEMPOTENCY_HEADER`].
     ///
     /// `#[serde(skip)]` is load-bearing twice over: the field travels as a
@@ -320,6 +326,8 @@ impl std::fmt::Debug for ExecuteRequest {
                 "first_dispatch_measurement",
                 &self.first_dispatch_measurement,
             )
+            .field("cache_control", &self.cache_control)
+            .field("prompt_cache_key", &self.prompt_cache_key)
             // Not redacted: the key is a nonce this process minted, carries no
             // prompt content and no credential, and is the one field an
             // operator reconciling a double charge needs to see.
@@ -341,6 +349,8 @@ impl ExecuteRequest {
             max_budget_usd: None,
             timeout_ms: None,
             first_dispatch_measurement: None,
+            cache_control: None,
+            prompt_cache_key: None,
             idempotency_key: None,
         }
     }

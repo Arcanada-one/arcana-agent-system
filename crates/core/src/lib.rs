@@ -11,5 +11,6 @@ pub mod hooks;
 pub mod kb;
 pub mod permission;
 pub mod prompt_budget;
+pub mod prompt_prefix;
 pub mod tool;
 pub mod tool_dialect;
