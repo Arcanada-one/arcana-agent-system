@@ -281,6 +281,10 @@ pub enum Cmd {
         /// can set it.
         #[arg(long)]
         read_only: bool,
+        /// Explicit subagent dispatch mode (`fork` for warm-cache parent
+        /// inheritance, `isolated` for clean-context blind verification).
+        #[arg(long, value_enum)]
+        subagent_mode: Option<SubagentModeArg>,
     },
     /// Work with a completed work-item capture directory.
     Capture {
@@ -353,6 +357,24 @@ pub enum McpCmd {
         #[arg(long)]
         bind: Option<String>,
     },
+}
+
+/// CLI representation of [`arcana_core::subagent::SubagentMode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum SubagentModeArg {
+    /// Warm-cache fork inheriting parent history, model, Zone 1, and cache key.
+    Fork,
+    /// Clean-context isolated subagent without parent history (blind review).
+    Isolated,
+}
+
+impl From<SubagentModeArg> for arcana_core::subagent::SubagentMode {
+    fn from(arg: SubagentModeArg) -> Self {
+        match arg {
+            SubagentModeArg::Fork => Self::Fork,
+            SubagentModeArg::Isolated => Self::Isolated,
+        }
+    }
 }
 
 /// Options for deterministic stored work-item observation.

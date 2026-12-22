@@ -95,6 +95,7 @@ fn main() {
             tool_result_budget,
             save_transcript,
             read_only,
+            subagent_mode,
         }) => {
             std::process::exit(run_headless(HeadlessArgs {
                 cwd,
@@ -113,6 +114,7 @@ fn main() {
                 tool_result_budget,
                 save_transcript,
                 read_only,
+                subagent_mode,
             }));
         }
         Some(Cmd::Capture { command }) => std::process::exit(capture(command)),
@@ -185,6 +187,7 @@ struct HeadlessArgs {
     tool_result_budget: Option<usize>,
     save_transcript: Option<PathBuf>,
     read_only: bool,
+    subagent_mode: Option<arcana_cli::cli::SubagentModeArg>,
 }
 
 /// Resolve the task text and hand the run to `arcana_cli::run`.
@@ -206,7 +209,15 @@ fn run_headless(args: HeadlessArgs) -> i32 {
         tool_result_budget,
         save_transcript,
         read_only,
+        subagent_mode,
     } = args;
+    if matches!(subagent_mode, Some(arcana_cli::cli::SubagentModeArg::Fork)) {
+        eprintln!(
+            "arcana run: --subagent-mode fork requires an active parent conversation context; \
+             use --subagent-mode isolated for a standalone blind run"
+        );
+        return 1;
+    }
     let expect_effect = if read_only {
         arcana_cli::effect::EffectExpectation::ReadOnly
     } else {

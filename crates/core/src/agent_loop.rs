@@ -872,7 +872,7 @@ fn serialize_entry(entry: &HistoryEntry) -> String {
 
 /// Serialize the history into the connector prompt string (also the size
 /// measure used by the context guard, so guard and prompt agree exactly).
-fn serialize_history(history: &[HistoryEntry]) -> String {
+pub(crate) fn serialize_history(history: &[HistoryEntry]) -> String {
     let mut out = String::new();
     for entry in history {
         out.push_str(&serialize_entry(entry));
@@ -1284,6 +1284,15 @@ pub struct DriverConfig {
     /// run ends [`TerminalReason::ConnectorFatal`] saying so rather than
     /// sleeping on.
     pub connector_retry_pause_budget: Duration,
+    /// Optional explicit cache-control breakpoint hint forwarded onto
+    /// [`ExecuteRequest::cache_control`].
+    pub cache_control: Option<crate::prompt_prefix::CacheControl>,
+    /// Optional stable `prompt_cache_key` forwarded onto
+    /// [`ExecuteRequest::prompt_cache_key`].
+    pub prompt_cache_key: Option<String>,
+    /// Optional pre-seeded conversation history (used by [`crate::subagent`]
+    /// to run forked or isolated subagents through the exact same driver).
+    pub initial_history: Option<Vec<HistoryEntry>>,
 }
 
 impl DriverConfig {
@@ -1313,6 +1322,9 @@ impl DriverConfig {
             edge_retry_limit: DEFAULT_EDGE_RETRY_LIMIT,
             connector_retry_backoff: DEFAULT_CONNECTOR_RETRY_BACKOFF,
             connector_retry_pause_budget: DEFAULT_CONNECTOR_RETRY_PAUSE_BUDGET,
+            cache_control: None,
+            prompt_cache_key: None,
+            initial_history: None,
         }
     }
 
@@ -1716,9 +1728,9 @@ struct RunState {
 }
 
 impl RunState {
-    fn new(task: &str) -> Self {
+    fn with_history(history: Vec<HistoryEntry>) -> Self {
         Self {
-            history: vec![HistoryEntry::Task(task.to_owned())],
+            history,
             attempts: 0,
             selected: Vec::new(),
             first_dispatch_observation: None,
@@ -1866,10 +1878,27 @@ impl<'a> Driver<'a> {
 
     /// Drive `task` to a terminal outcome — the single public entrypoint.
     pub async fn run(&self, task: &str) -> RunOutput {
+        let initial_history = match &self.config.initial_history {
+            Some(seed) => {
+                let mut history = seed.clone();
+                if !task.is_empty() {
+                    history.push(HistoryEntry::Injected(task.to_owned()));
+                }
+                history
+            }
+            None => vec![HistoryEntry::Task(task.to_owned())],
+        };
+        self.run_with_history(initial_history).await
+    }
+
+    /// Drive a run seeded with an explicit initial conversation history (used
+    /// by [`crate::subagent`] to execute `Fork` and `Isolated` dispatches
+    /// through the same loop, guards, and audit trail).
+    pub async fn run_with_history(&self, initial_history: Vec<HistoryEntry>) -> RunOutput {
         if let Some(reason) = self.config.invalid_reason() {
             return self.invalid_run_output(reason);
         }
-        let mut state = RunState::new(task);
+        let mut state = RunState::with_history(initial_history);
         loop {
             let step = self.step(&mut state).await;
             let outcome = match &step {
@@ -2295,6 +2324,8 @@ No other markup is executed, whatever your training says. \
         let mut req = ExecuteRequest::new(self.config.connector_id.clone(), prompt);
         req.model = model.map(ToOwned::to_owned);
         req.system_prompt = self.config.system_prompt.clone();
+        req.cache_control = self.config.cache_control.clone();
+        req.prompt_cache_key = self.config.prompt_cache_key.clone();
         // `self.config.max_turns` is deliberately NOT forwarded as the wire
         // field `maxTurns`. The config value caps how many connector attempts
         // THIS loop makes, while `maxTurns` is a per-request passthrough that
