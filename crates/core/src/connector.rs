@@ -472,6 +472,7 @@ pub struct Usage {
     #[serde(
         default,
         rename = "cacheReadTokens",
+        alias = "cachedInputTokens",
         alias = "cache_read_input_tokens",
         skip_serializing_if = "Option::is_none"
     )]
@@ -481,6 +482,7 @@ pub struct Usage {
     #[serde(
         default,
         rename = "cacheWriteTokens",
+        alias = "cacheCreationInputTokens",
         alias = "cache_creation_input_tokens",
         skip_serializing_if = "Option::is_none"
     )]
@@ -1077,5 +1079,78 @@ mod tests {
         assert_eq!(err.kind, "circuit_open");
         assert!(!err.retryable);
         assert_eq!(err.recommendation, "wait");
+    }
+
+    #[test]
+    fn usage_deserializes_model_connector_and_aras_wire_cache_fields() {
+        // Model Connector wire format (`cachedInputTokens`, `cacheCreationInputTokens`).
+        let mc_response = serde_json::json!({
+            "id": "5f2a1c9b-3e8d-4c0a-9e7f-1a2b3c4d5e6f",
+            "connector": "anthropic",
+            "model": "claude-sonnet-4-6",
+            "result": "ok",
+            "usage": {
+                "inputTokens": 100000,
+                "outputTokens": 1200,
+                "totalTokens": 101200,
+                "costUsd": 0.05,
+                "cachedInputTokens": 90000,
+                "cacheCreationInputTokens": 5000
+            },
+            "latencyMs": 420,
+            "status": "success"
+        });
+        let parsed_mc: ConnectorResponse =
+            serde_json::from_value(mc_response).expect("deserialize MC wire response");
+        assert_eq!(parsed_mc.usage.cache_read_tokens, Some(90_000));
+        assert_eq!(parsed_mc.usage.cache_write_tokens, Some(5_000));
+        let norm_mc = parsed_mc.usage.to_normalized();
+        assert_eq!(norm_mc.total_input_tokens, 100_000);
+        assert_eq!(norm_mc.uncached_input_tokens, 5_000);
+        assert_eq!(norm_mc.cache_read_tokens, Some(90_000));
+        assert_eq!(norm_mc.cache_write_tokens, Some(5_000));
+        assert!((norm_mc.cache_hit_ratio().unwrap() - 0.90).abs() < 1e-12);
+
+        // ARAS canonical wire format (`cacheReadTokens`, `cacheWriteTokens`).
+        let aras_usage: Usage = serde_json::from_value(serde_json::json!({
+            "inputTokens": 100000,
+            "outputTokens": 1200,
+            "totalTokens": 101200,
+            "costUsd": 0.05,
+            "cacheReadTokens": 90000,
+            "cacheWriteTokens": 5000
+        }))
+        .expect("deserialize ARAS wire usage");
+        assert_eq!(aras_usage.cache_read_tokens, Some(90_000));
+        assert_eq!(aras_usage.cache_write_tokens, Some(5_000));
+        assert_eq!(aras_usage.to_normalized(), norm_mc);
+
+        // Absent or null cache fields stay None (NOT_MEASURED), never 0.
+        let absent_usage: Usage = serde_json::from_value(serde_json::json!({
+            "inputTokens": 5000,
+            "outputTokens": 200,
+            "totalTokens": 5200,
+            "costUsd": 0.01
+        }))
+        .expect("deserialize absent cache usage");
+        assert_eq!(absent_usage.cache_read_tokens, None);
+        assert_eq!(absent_usage.cache_write_tokens, None);
+        let norm_absent = absent_usage.to_normalized();
+        assert_eq!(norm_absent.uncached_input_tokens, 5_000);
+        assert_eq!(norm_absent.cache_hit_ratio(), None);
+        assert_eq!(norm_absent.format_cache_read(), crate::cost::NOT_MEASURED);
+        assert_eq!(norm_absent.format_cache_write(), crate::cost::NOT_MEASURED);
+
+        let null_usage: Usage = serde_json::from_value(serde_json::json!({
+            "inputTokens": 5000,
+            "outputTokens": 200,
+            "totalTokens": 5200,
+            "costUsd": 0.01,
+            "cachedInputTokens": null,
+            "cacheCreationInputTokens": null
+        }))
+        .expect("deserialize null MC cache usage");
+        assert_eq!(null_usage.cache_read_tokens, None);
+        assert_eq!(null_usage.cache_write_tokens, None);
     }
 }
