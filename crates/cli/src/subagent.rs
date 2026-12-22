@@ -386,7 +386,7 @@ mod tests {
                 max_depth: 1
             }
         ));
-        assert!(connector.requests().is_empty());
+        assert_eq!(connector.requests().len(), 0);
     }
 
     #[test]
