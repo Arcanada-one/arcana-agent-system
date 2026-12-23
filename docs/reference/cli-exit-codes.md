@@ -133,3 +133,46 @@ with a clear message if `--bind` is requested.
 recorded fixture server without a live mesh. It is not an agent-loop replay
 surface: `kb-read` accepts only `https://connector.arcanada.ai`. See
 [`../../dev-tools/smoke/`](../../dev-tools/smoke/).
+
+### Usage, sign-in and knowledge-base variables
+
+"Blank" below means empty or whitespace only. None of these variables is
+required to start `arcana`; "required" means required by the command named.
+
+| Variable | Purpose | Read in | Required | Default | When missing |
+|----------|---------|---------|----------|---------|--------------|
+| `ARCANA_STATS_TOKEN` | Read token for spend reporting. `arcana usage` sends it as the `x-stats-token` header to `/stats/requests/daily` on the Model Connector. An inference key (`ARCANA_MC_TOKEN`) is not a substitute. | `crates/cli/src/usage.rs` (`usage_async`) | Required by `usage` | None | Exit `1` before any request is sent. Unset and blank are reported separately: `ARCANA_STATS_TOKEN is not set` and `ARCANA_STATS_TOKEN is empty`. |
+| `ARCANA_AUTH_ISSUER` | Base URL of the OIDC issuer that `arcana login` signs in against. Surrounding whitespace and trailing slashes are removed, then `/.well-known/openid-configuration` is appended. | `crates/cli/src/login.rs` (`issuer`) | Optional | `https://auth.arcanada.ai` | Unset or blank: the default is used. |
+| `ARCANA_AUTH_TOKEN_URL` | Token endpoint for the knowledge-base reader's client-credentials grant. It cannot redirect the grant: a value that does not parse to the default URL is refused with `production token URL is not approved`, and an unparsable one with `token URL is malformed`. | `crates/connectors/src/auth_arcana.rs` (`ClientCredentialsConfig::from_env`) | Optional | `https://auth.arcanada.ai/oidc/token` | Unset or blank: the default is used. |
+| `ARCANA_KB_CLIENT_SECRET_FILE` | Absolute path to the file holding the knowledge-base reader's client secret. The variable carries the path, never the secret. | `crates/connectors/src/auth_arcana.rs` (`ClientCredentialsConfig::from_env`) | Required by `kb-read` unless `CREDENTIALS_DIRECTORY` is set | `arcana-agent-kb-reader-client-secret` inside `$CREDENTIALS_DIRECTORY` | Unset or blank: the default path is used. If `CREDENTIALS_DIRECTORY` is unset too, `kb-read` exits `1` with `CREDENTIALS_DIRECTORY or ARCANA_KB_CLIENT_SECRET_FILE is required`. |
+
+`ARCANA_AUTH_ISSUER` and `ARCANA_AUTH_TOKEN_URL` are independent: the first
+affects only `login`, the second only the client-credentials grant. Changing
+one does not change the other.
+
+The path in `ARCANA_KB_CLIENT_SECRET_FILE` is checked in two stages. A relative
+path is refused when the client is built. The file itself is opened only when a
+token is requested, and is refused if it is missing, is a symlink or not a
+regular file, is empty or larger than 4096 bytes, grants any group or other
+permission, or is not owned by the running user. This check is implemented for
+Unix only; on other platforms the file is always refused.
+
+The two client-credentials variables are also read when a library caller builds
+the production skill store with `skill_store_from_env`
+(`crates/connectors/src/scrutator.rs`), which fails rather than falling back to
+local files. No `arcana` subcommand calls that function at present.
+
+### Test-only variables
+
+No shipped code reads these. Both are read only by
+`crates/connectors/tests/live_scrutator.rs`, whose tests are marked `#[ignore]`
+and run only when ignored tests are requested explicitly.
+
+| Variable | Purpose | Read in | Required | Default | When missing |
+|----------|---------|---------|----------|---------|--------------|
+| `ARCANA_SCRUTATOR_TOKEN` | **Test-only.** Bearer token for the live Scrutator tests `live_search_then_fetch_by_id_roundtrip` and `live_skills_discover_production_arm`. | `crates/connectors/tests/live_scrutator.rs` (`live_client`) | Required for those two tests to contact the service | None | Unset or blank: each test prints a `SKIP` line and returns. The test runner counts that as a pass, although nothing was checked. |
+| `ARCANA_SCRUTATOR_LIVE_NS` | **Test-only.** Namespace that `live_search_then_fetch_by_id_roundtrip` restricts its search to. | `crates/connectors/tests/live_scrutator.rs` (`live_search_then_fetch_by_id_roundtrip`) | Optional | None | Unset or blank: the search request carries no namespace. |
+
+The third test in that file, `live_production_skill_discover_and_exact_fetch`,
+reads neither variable. It uses the client-credentials variables above and
+fails, rather than skips, when they are not configured.
