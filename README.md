@@ -171,6 +171,12 @@ Documentation follows the [Diátaxis](https://diataxis.fr/) taxonomy under
   `permissions.toml`, supervisor.
 - [Explanation](docs/explanation/) — the capability-execution boundary.
 
+## About
+
+Arcanada Agent System is a project of the Laboratory of Autonomous Systems and Technologies (LAST), Arcanada: <https://arcanada.ai/en/>. Contact: mail@arcanada.ai.
+
+Project page: <https://arcanada.ai/en/ecosystem/arcanada-agent-system>.
+
 ## License
 
 Dual-licensed under either of
