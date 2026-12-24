@@ -1428,84 +1428,6 @@ async fn require_group_disappeared(pgid: Pid) -> Result<(), BoundaryError> {
     }
 }
 
-#[cfg(test)]
-mod lifecycle_tests {
-    use std::sync::{Arc, Mutex};
-
-    use super::{
-        insert_exit_subscriber, issue_final_group_signal, validate_final_signal, BoundaryError,
-        ExitObservation, ExitSubscriberState, MAX_ACTIVE_EXIT_OBSERVERS,
-    };
-    use nix::errno::Errno;
-    use nix::unistd::Pid;
-    use tokio::sync::watch;
-
-    #[test]
-    fn refused_final_signal_never_promotes_to_success() {
-        assert!(matches!(
-            validate_final_signal(Err(Errno::EPERM)),
-            Err(BoundaryError::Io {
-                phase: "final signal process group before reap",
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn absent_group_is_safe_only_after_disappearance_proof() {
-        assert!(validate_final_signal(Err(Errno::ESRCH)).is_ok());
-    }
-
-    #[test]
-    fn cached_final_signal_is_never_reissued_against_a_numeric_pgid() {
-        let mut cached = Some(Err(Errno::EPERM));
-        assert_eq!(
-            issue_final_group_signal(&mut cached, Pid::from_raw(i32::MAX)),
-            Err(Errno::EPERM)
-        );
-        assert_eq!(cached, Some(Err(Errno::EPERM)));
-    }
-
-    #[test]
-    fn observer_capacity_and_fatal_state_fail_closed() {
-        let subscribers = Arc::new(Mutex::new(ExitSubscriberState::default()));
-        let mut receivers = Vec::new();
-        let capacity = u32::try_from(MAX_ACTIVE_EXIT_OBSERVERS).unwrap_or(u32::MAX);
-        for pid in 1..=capacity {
-            let (sender, receiver) = watch::channel(ExitObservation::Waiting);
-            assert!(insert_exit_subscriber(&subscribers, pid, sender).is_ok());
-            receivers.push(receiver);
-        }
-        let (overflow, _) = watch::channel(ExitObservation::Waiting);
-        assert!(matches!(
-            insert_exit_subscriber(&subscribers, u32::MAX, overflow),
-            Err(BoundaryError::Io {
-                phase: "register child exit observer",
-                ..
-            })
-        ));
-
-        subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .fatal = Some("native observer stopped".to_owned());
-        subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .senders
-            .clear();
-        let (after_fatal, _) = watch::channel(ExitObservation::Waiting);
-        assert!(matches!(
-            insert_exit_subscriber(&subscribers, 1, after_fatal),
-            Err(BoundaryError::Io {
-                phase: "register child exit observer",
-                ..
-            })
-        ));
-        drop(receivers);
-    }
-}
-
 #[derive(Clone)]
 struct ObservedChunk {
     stream: Stream,
@@ -1657,4 +1579,82 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         && haystack
             .windows(needle.len())
             .any(|window| window == needle)
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::{
+        insert_exit_subscriber, issue_final_group_signal, validate_final_signal, BoundaryError,
+        ExitObservation, ExitSubscriberState, MAX_ACTIVE_EXIT_OBSERVERS,
+    };
+    use nix::errno::Errno;
+    use nix::unistd::Pid;
+    use tokio::sync::watch;
+
+    #[test]
+    fn refused_final_signal_never_promotes_to_success() {
+        assert!(matches!(
+            validate_final_signal(Err(Errno::EPERM)),
+            Err(BoundaryError::Io {
+                phase: "final signal process group before reap",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn absent_group_is_safe_only_after_disappearance_proof() {
+        assert!(validate_final_signal(Err(Errno::ESRCH)).is_ok());
+    }
+
+    #[test]
+    fn cached_final_signal_is_never_reissued_against_a_numeric_pgid() {
+        let mut cached = Some(Err(Errno::EPERM));
+        assert_eq!(
+            issue_final_group_signal(&mut cached, Pid::from_raw(i32::MAX)),
+            Err(Errno::EPERM)
+        );
+        assert_eq!(cached, Some(Err(Errno::EPERM)));
+    }
+
+    #[test]
+    fn observer_capacity_and_fatal_state_fail_closed() {
+        let subscribers = Arc::new(Mutex::new(ExitSubscriberState::default()));
+        let mut receivers = Vec::new();
+        let capacity = u32::try_from(MAX_ACTIVE_EXIT_OBSERVERS).unwrap_or(u32::MAX);
+        for pid in 1..=capacity {
+            let (sender, receiver) = watch::channel(ExitObservation::Waiting);
+            assert!(insert_exit_subscriber(&subscribers, pid, sender).is_ok());
+            receivers.push(receiver);
+        }
+        let (overflow, _) = watch::channel(ExitObservation::Waiting);
+        assert!(matches!(
+            insert_exit_subscriber(&subscribers, u32::MAX, overflow),
+            Err(BoundaryError::Io {
+                phase: "register child exit observer",
+                ..
+            })
+        ));
+
+        subscribers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .fatal = Some("native observer stopped".to_owned());
+        subscribers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .senders
+            .clear();
+        let (after_fatal, _) = watch::channel(ExitObservation::Waiting);
+        assert!(matches!(
+            insert_exit_subscriber(&subscribers, 1, after_fatal),
+            Err(BoundaryError::Io {
+                phase: "register child exit observer",
+                ..
+            })
+        ));
+        drop(receivers);
+    }
 }
