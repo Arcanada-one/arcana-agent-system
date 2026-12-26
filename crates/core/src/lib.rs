@@ -1,6 +1,7 @@
 //! arcana-core — agent loop, tool dispatcher, context management.
 
 pub mod agent_loop;
+pub mod compaction;
 pub mod connector;
 pub mod contract;
 pub mod contract_authority;
