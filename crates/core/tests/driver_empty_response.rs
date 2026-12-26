@@ -158,7 +158,10 @@ async fn normal_short_model_answer_completes_and_carries_finish_reason() {
     assert!(out.reason.is_success());
     assert_eq!(out.final_text.as_deref(), Some("OK"));
     assert_eq!(out.finish_reason.as_deref(), Some("stop"));
-    assert!(empty_response_events(&audit_dir).is_empty());
+    assert_eq!(
+        empty_response_events(&audit_dir),
+        [] as [serde_json::Value; 0]
+    );
 }
 
 #[tokio::test]

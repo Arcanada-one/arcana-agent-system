@@ -840,7 +840,7 @@ mod test_doubles {
             let nanos = u64::try_from(delta.as_nanos()).unwrap_or(u64::MAX);
             let _ = self
                 .elapsed_nanos
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
                     Some(cur.saturating_add(nanos))
                 });
         }
