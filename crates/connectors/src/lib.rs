@@ -20,6 +20,7 @@ pub mod model_connector;
 pub mod muneral;
 pub mod ops_bot;
 pub mod scrutator;
+pub mod seams;
 pub mod task_run_authority;
 pub mod task_run_authority_config;
 

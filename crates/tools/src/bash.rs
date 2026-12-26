@@ -21,8 +21,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arcana_core::permission::{LayerDecision, PermissionLayer, RuleLayer};
+use arcana_core::seams::{SubprocessRequest, SubprocessSeam, SubprocessTermination, SystemSeams};
 use arcana_core::tool::{Tool, ToolError, ToolInvocation, ToolOutput};
-use arcana_execution_boundary::{CleanEnv, ProcessSpec, Termination, SAFE_SYSTEM_PATH};
+use arcana_execution_boundary::{CleanEnv, SAFE_SYSTEM_PATH};
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -47,11 +48,17 @@ struct BashInput {
 /// method for why a headless run must.
 const FALLBACK_SANDBOX_COMPONENT: &str = "bash";
 
-#[derive(Default)]
 pub struct BashTool {
     rules: Option<Arc<RuleLayer>>,
     cwd: Option<PathBuf>,
     home: Option<PathBuf>,
+    subprocess: Arc<dyn SubprocessSeam>,
+}
+
+impl Default for BashTool {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl BashTool {
@@ -64,6 +71,7 @@ impl BashTool {
             rules: None,
             cwd: None,
             home: None,
+            subprocess: SystemSeams::new().subprocess_arc(),
         }
     }
 
@@ -77,7 +85,16 @@ impl BashTool {
             rules: Some(rules),
             cwd: None,
             home: None,
+            subprocess: SystemSeams::new().subprocess_arc(),
         }
+    }
+
+    /// Inject an explicit [`SubprocessSeam`] (defaults to production
+    /// [`arcana_core::seams::SystemSubprocess`] over `arcana-execution-boundary`).
+    #[must_use]
+    pub fn with_subprocess_seam(mut self, subprocess: Arc<dyn SubprocessSeam>) -> Self {
+        self.subprocess = subprocess;
+        self
     }
 
     /// Spawn the shell in `cwd` instead of the ambient process working
@@ -174,15 +191,23 @@ impl Tool for BashTool {
             .and_then(|env| env.with_declared_vars(&parsed.env_vars))
             .map_err(|err| ToolError::ExecutionFailed(format!("clean environment: {err}")))?;
         let cwd = crate::path_guard::working_directory(self.cwd.as_deref())?;
-        let output = ProcessSpec::new(std::path::Path::new("/bin/sh"), env)
-            .args(["-c", parsed.command.as_str()])
-            .cwd(cwd)
-            .timeout(Duration::from_secs(timeout_secs))
-            .run(CancellationToken::new())
+        let request = SubprocessRequest {
+            program: PathBuf::from("/bin/sh"),
+            args: vec![
+                std::ffi::OsString::from("-c"),
+                std::ffi::OsString::from(parsed.command.as_str()),
+            ],
+            env,
+            cwd: Some(cwd),
+            timeout: Duration::from_secs(timeout_secs),
+        };
+        let output = self
+            .subprocess
+            .run(request, CancellationToken::new())
             .await
             .map_err(|err| ToolError::ExecutionFailed(format!("execution boundary: {err}")))?;
 
-        if output.termination == Termination::TimedOut {
+        if output.termination == SubprocessTermination::TimedOut {
             return Err(ToolError::ExecutionFailed(format!(
                 "timeout after {timeout_secs}s"
             )));
@@ -206,7 +231,7 @@ impl Tool for BashTool {
             })
         } else {
             let cause = match output.termination {
-                Termination::Signal(signal) => format!("signal {signal}"),
+                SubprocessTermination::Signal(signal) => format!("signal {signal}"),
                 _ => format!("exit {exit_code}"),
             };
             Err(ToolError::ExecutionFailed(format!(

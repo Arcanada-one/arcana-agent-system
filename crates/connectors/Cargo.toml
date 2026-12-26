@@ -8,6 +8,10 @@ repository.workspace = true
 authors.workspace = true
 description = "Ecosystem connectors: HTTP bridges to Arcanada services (Model Connector, …) and the coworker subprocess wrapper"
 
+[features]
+default = []
+test-seams = ["arcana-core/test-seams"]
+
 [dependencies]
 arcana-core = { workspace = true }
 arcana-execution-boundary = { workspace = true }

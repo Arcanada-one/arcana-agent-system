@@ -49,6 +49,7 @@
 //!   file is part of the same later change.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use arcana_core::contract::ContractBinding;
@@ -56,10 +57,13 @@ use arcana_core::contract_authority::{
     AuthenticatedContractAuthority, AuthorityRefusal, AuthorityTrust, ContractAuthorityProvider,
     WorkItemScope,
 };
+use arcana_core::seams::{HttpError, HttpMethod, HttpRequest, HttpSeam};
 use async_trait::async_trait;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+use crate::seams::ReqwestHttpSeam;
 
 /// The route, relative to the Auth Arcana root.
 pub const VERIFY_PATH: [&str; 5] = ["api", "v1", "task-run", "authority", "verify"];
@@ -91,7 +95,7 @@ pub enum TaskRunAuthorityConfigError {
 
 /// HTTP adapter for the task-run authority verification route.
 pub struct TaskRunAuthorityClient {
-    http: reqwest::Client,
+    http: Arc<dyn HttpSeam>,
     endpoint: Url,
     instrument: SecretString,
     issuer: String,
@@ -136,6 +140,35 @@ impl TaskRunAuthorityClient {
         trust: &AuthorityTrust,
         request_timeout: Duration,
     ) -> Result<Self, TaskRunAuthorityConfigError> {
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(request_timeout)
+            .user_agent(USER_AGENT)
+            .build()
+            .map_err(|_| TaskRunAuthorityConfigError::Client)?;
+        Self::with_http_seam(
+            auth_root,
+            instrument,
+            trust,
+            Arc::new(ReqwestHttpSeam::new(http)),
+        )
+    }
+
+    /// Build over an explicit [`HttpSeam`] implementation.
+    ///
+    /// Production constructors attach [`ReqwestHttpSeam`]; offline contract
+    /// tests inject an in-memory double without binding sockets.
+    ///
+    /// # Errors
+    /// [`TaskRunAuthorityConfigError`] for an insecure or unusable root, or an
+    /// empty instrument or trust value.
+    pub fn with_http_seam(
+        auth_root: &Url,
+        instrument: SecretString,
+        trust: &AuthorityTrust,
+        http: Arc<dyn HttpSeam>,
+    ) -> Result<Self, TaskRunAuthorityConfigError> {
         if !root_is_secure(auth_root) {
             return Err(TaskRunAuthorityConfigError::InsecureRoot);
         }
@@ -157,13 +190,6 @@ impl TaskRunAuthorityClient {
         }
         endpoint.set_query(None);
         endpoint.set_fragment(None);
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(request_timeout)
-            .user_agent(USER_AGENT)
-            .build()
-            .map_err(|_| TaskRunAuthorityConfigError::Client)?;
         Ok(Self {
             http,
             endpoint,
@@ -292,28 +318,6 @@ fn classify(status: u16, body: &[u8]) -> Result<AuthenticatedContractAuthority, 
     Err(AuthorityRefusal::Unavailable)
 }
 
-/// Read at most [`MAX_BODY_BYTES`]; a longer body is a refusal, not a prefix.
-async fn bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, AuthorityRefusal> {
-    if response
-        .content_length()
-        .is_some_and(|len| len > MAX_BODY_BYTES as u64)
-    {
-        return Err(AuthorityRefusal::Unavailable);
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| AuthorityRefusal::Unavailable)?
-    {
-        if body.len() + chunk.len() > MAX_BODY_BYTES {
-            return Err(AuthorityRefusal::Unavailable);
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
 #[async_trait]
 impl ContractAuthorityProvider for TaskRunAuthorityClient {
     async fn authenticate(
@@ -349,30 +353,40 @@ impl ContractAuthorityProvider for TaskRunAuthorityClient {
                 verifier_pin: &self.verifier_pin,
             },
         };
+        let Ok(body) = serde_json::to_vec(&request) else {
+            return Err(AuthorityRefusal::Unavailable);
+        };
         let response = match self
             .http
-            .post(self.endpoint.clone())
-            .json(&request)
-            .send()
+            .send_bounded(
+                HttpRequest {
+                    method: HttpMethod::Post,
+                    url: self.endpoint.as_str().to_owned(),
+                    headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+                    body,
+                    timeout: None,
+                },
+                MAX_BODY_BYTES,
+            )
             .await
         {
             Ok(response) => response,
             Err(err) => {
-                // The reqwest error's Display may carry the URL; log a class only.
-                let reason = if err.is_timeout() {
-                    "timeout"
-                } else if err.is_connect() {
-                    "connect"
-                } else {
-                    "transport"
+                // Log only the error class, never the URL or instrument.
+                let reason = match err {
+                    HttpError::Timeout { .. } => "timeout",
+                    HttpError::Connect { .. } => "connect",
+                    HttpError::BodyTooLarge { .. } => "body_too_large",
+                    HttpError::Body { .. }
+                    | HttpError::Builder { .. }
+                    | HttpError::Transport { .. } => "transport",
                 };
                 tracing::debug!(reason, "task-run authority unreachable");
                 return Err(AuthorityRefusal::Unavailable);
             }
         };
-        let status = response.status().as_u16();
-        let body = bounded_body(response).await?;
-        let outcome = classify(status, &body);
+        let status = response.status;
+        let outcome = classify(status, &response.body);
         match &outcome {
             Ok(_) => tracing::debug!(status, "task-run authority answered with a proof"),
             Err(refusal) => {

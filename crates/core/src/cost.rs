@@ -476,6 +476,101 @@ pub struct BudgetExceeded {
     pub cap_usd: f64,
 }
 
+/// Sliding time-window cost tracker backed by a [`crate::seams::ClockSeam`].
+///
+/// Tracks spend events timestamped by the injected clock so window expiry and
+/// cap enforcement are deterministic in offline tests without sleeping.
+#[derive(Debug)]
+pub struct CostWindow {
+    tracker: std::sync::Arc<CostTracker>,
+    clock: std::sync::Arc<dyn crate::seams::ClockSeam>,
+    window: std::time::Duration,
+    entries: std::sync::Mutex<std::collections::VecDeque<(tokio::time::Instant, u64)>>,
+}
+
+impl CostWindow {
+    /// Construct a sliding cost window over `tracker` using `clock`.
+    #[must_use]
+    pub fn new(
+        tracker: std::sync::Arc<CostTracker>,
+        clock: std::sync::Arc<dyn crate::seams::ClockSeam>,
+        window: std::time::Duration,
+    ) -> Self {
+        Self {
+            tracker,
+            clock,
+            window,
+            entries: std::sync::Mutex::new(std::collections::VecDeque::new()),
+        }
+    }
+
+    /// Record spend (USD) at the current seam clock instant.
+    ///
+    /// Negative or non-finite inputs clamp to zero.
+    pub fn record_usd(&self, usd: f64) {
+        let micros = if usd.is_finite() && usd > 0.0 {
+            (usd * MICROS_PER_USD).round() as u64
+        } else {
+            0
+        };
+        let now = self.clock.now_instant();
+        self.tracker.record_llm_call("window", 0, 0, usd);
+        if let Ok(mut guard) = self.entries.lock() {
+            Self::prune_locked(&mut guard, now, self.window);
+            if micros > 0 {
+                guard.push_back((now, micros));
+            }
+        }
+    }
+
+    /// Total micro-USD recorded within the active window at `clock.now_instant()`.
+    #[must_use]
+    pub fn spent_micros_in_window(&self) -> u64 {
+        let now = self.clock.now_instant();
+        if let Ok(mut guard) = self.entries.lock() {
+            Self::prune_locked(&mut guard, now, self.window);
+            guard
+                .iter()
+                .fold(0_u64, |acc, (_, micros)| acc.saturating_add(*micros))
+        } else {
+            0
+        }
+    }
+
+    /// Compare active-window spend against `cap_usd`.
+    ///
+    /// # Errors
+    /// Returns [`BudgetExceeded`] when active-window spend strictly exceeds `cap_usd`.
+    pub fn check_window_budget(&self, cap_usd: f64) -> Result<(), BudgetExceeded> {
+        if !cap_usd.is_finite() || cap_usd < 0.0 {
+            return Ok(());
+        }
+        let observed_micros = self.spent_micros_in_window();
+        let cap_micros = (cap_usd * MICROS_PER_USD).round() as u64;
+        if observed_micros > cap_micros {
+            return Err(BudgetExceeded {
+                observed_usd: observed_micros as f64 / MICROS_PER_USD,
+                cap_usd,
+            });
+        }
+        Ok(())
+    }
+
+    fn prune_locked(
+        entries: &mut std::collections::VecDeque<(tokio::time::Instant, u64)>,
+        now: tokio::time::Instant,
+        window: std::time::Duration,
+    ) {
+        while let Some(&(ts, _)) = entries.front() {
+            if now.saturating_duration_since(ts) >= window {
+                entries.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

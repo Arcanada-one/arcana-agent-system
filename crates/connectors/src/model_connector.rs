@@ -2,14 +2,18 @@
 //! [`arcana_core::connector::ModelConnector`] against the upstream
 //! `POST /execute` endpoint (unary JSON, HTTP 201 on success).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use arcana_core::connector::{
     ConnectorError, ConnectorResponse, ExecuteRequest, ModelConnector, IDEMPOTENCY_HEADER,
     NON_CONTRACT_BODY_HEADLINE,
 };
+use arcana_core::seams::{HttpError, HttpMethod, HttpRequest, HttpSeam};
 use async_trait::async_trait;
 use url::Url;
+
+use crate::seams::ReqwestHttpSeam;
 
 const DEFAULT_BASE_URL: &str = "https://connector.arcanada.ai";
 const ENV_API_KEY: &str = "ARCANA_MC_TOKEN";
@@ -118,7 +122,7 @@ impl std::fmt::Display for ApiKey {
 /// HTTP client for the Model Connector `POST /execute` endpoint.
 #[derive(Debug)]
 pub struct ModelConnectorClient {
-    http: reqwest::Client,
+    http: Arc<dyn HttpSeam>,
     base_url: Url,
     api_key: ApiKey,
     /// Per-attempt model budget sent upstream and used to size the HTTP wait.
@@ -264,13 +268,47 @@ impl ModelConnectorClient {
             .user_agent(concat!("arcana/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|err| ConnectorError::Transport(describe_reqwest(&err, connect, wait)))?;
+        Self::with_http_seam(
+            base_url,
+            api_key,
+            request_timeout,
+            wait,
+            connect,
+            Arc::new(ReqwestHttpSeam::new(http)),
+        )
+    }
+
+    /// Build a client over an explicit [`HttpSeam`] implementation.
+    ///
+    /// Production constructors attach [`ReqwestHttpSeam`]; offline contract
+    /// tests inject an in-memory double without binding sockets.
+    ///
+    /// # Errors
+    /// [`ConnectorError::Transport`] when `request_timeout` is outside the
+    /// 5 s..=600 s range `/execute` accepts.
+    pub fn with_http_seam(
+        base_url: Url,
+        api_key: ApiKey,
+        request_timeout: Duration,
+        wait: Duration,
+        connect_timeout: Duration,
+        http: Arc<dyn HttpSeam>,
+    ) -> Result<Self, ConnectorError> {
+        if request_timeout < MIN_REQUEST_TIMEOUT || request_timeout > MAX_REQUEST_TIMEOUT {
+            return Err(ConnectorError::Transport(format!(
+                "request timeout {}s is outside the {}s..{}s the Model Connector accepts",
+                request_timeout.as_secs(),
+                MIN_REQUEST_TIMEOUT.as_secs(),
+                MAX_REQUEST_TIMEOUT.as_secs(),
+            )));
+        }
         Ok(Self {
             http,
             base_url,
             api_key,
             request_timeout,
             http_wait: wait,
-            connect_timeout: connect,
+            connect_timeout,
         })
     }
 
@@ -429,12 +467,32 @@ fn read_api_key() -> Result<ApiKey, ConnectorError> {
 /// — the server may still be working on it — so it gets its own variant and
 /// becomes retryable. Connect refusals, TLS and DNS failures stay
 /// [`ConnectorError::Transport`] and stay fatal.
+#[cfg(test)]
 fn classify_reqwest(err: &reqwest::Error, connect: Duration, request: Duration) -> ConnectorError {
-    let described = describe_reqwest(err, connect, request);
-    if err.is_timeout() {
-        ConnectorError::Timeout(described)
-    } else {
-        ConnectorError::Transport(described)
+    classify_http_error(crate::seams::map_reqwest_error(err), connect, request)
+}
+
+fn classify_http_error(err: HttpError, connect: Duration, request: Duration) -> ConnectorError {
+    match err {
+        HttpError::Timeout { is_connect, detail } => {
+            let budget = if is_connect { connect } else { request };
+            ConnectorError::Timeout(format!("timed out after {}s: {detail}", budget.as_secs()))
+        }
+        HttpError::Connect { detail } => {
+            ConnectorError::Transport(format!("could not connect: {detail}"))
+        }
+        HttpError::Body { detail } => {
+            ConnectorError::Transport(format!("could not read the response body: {detail}"))
+        }
+        HttpError::Builder { detail } => {
+            ConnectorError::Transport(format!("the request could not be built: {detail}"))
+        }
+        HttpError::Transport { detail } => {
+            ConnectorError::Transport(format!("the request failed: {detail}"))
+        }
+        HttpError::BodyTooLarge { max_bytes } => {
+            ConnectorError::Transport(format!("response exceeded {max_bytes} bytes"))
+        }
     }
 }
 
@@ -505,11 +563,14 @@ impl ModelConnector for ModelConnectorClient {
             req.timeout_ms = u64::try_from(self.request_timeout.as_millis()).ok();
         }
         let wait = self.http_wait;
-        let mut pending = self
-            .http
-            .post(url)
-            .bearer_auth(self.api_key.secret())
-            .header(reqwest::header::ACCEPT, "application/json");
+        let mut headers = vec![
+            (
+                "authorization".to_owned(),
+                format!("Bearer {}", self.api_key.secret()),
+            ),
+            ("accept".to_owned(), "application/json".to_owned()),
+            ("content-type".to_owned(), "application/json".to_owned()),
+        ];
         // The intent key is a HEADER, never a body field: Model Connector reads
         // it with `@Headers(IDEMPOTENCY_HEADER)` and validates the body against
         // a Zod schema that does not carry the key. `IdempotencyKey` is
@@ -518,24 +579,26 @@ impl ModelConnector for ModelConnectorClient {
         // surface as a transport failure and kill the very retry the key
         // exists to make free.
         if let Some(key) = req.idempotency_key.as_ref() {
-            pending = pending.header(IDEMPOTENCY_HEADER, key.as_str());
+            headers.push((IDEMPOTENCY_HEADER.to_owned(), key.as_str().to_owned()));
         }
-        let resp = pending
-            .json(&req)
-            .send()
+        let body = serde_json::to_vec(&req).map_err(|err| {
+            ConnectorError::Transport(format!("serialize execute request: {err}"))
+        })?;
+        let resp = self
+            .http
+            .send(HttpRequest {
+                method: HttpMethod::Post,
+                url: url.into(),
+                headers,
+                body,
+                timeout: None,
+            })
             .await
-            .map_err(|err| classify_reqwest(&err, self.connect_timeout, wait))?;
+            .map_err(|err| classify_http_error(err, self.connect_timeout, wait))?;
 
-        let status = resp.status().as_u16();
-        let content_type = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|err| classify_reqwest(&err, self.connect_timeout, wait))?;
+        let status = resp.status;
+        let content_type = resp.header("content-type").map(str::to_owned);
+        let bytes = resp.body;
 
         match status {
             201 => parse_success_envelope(&bytes, content_type),

@@ -7,7 +7,6 @@
 use arcana_connectors::muneral::{MuneralClient, MuneralError};
 use serde_json::{json, Value};
 use std::time::Duration;
-use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 pub(crate) struct ObservationError {
     pub code: &'static str,
@@ -69,8 +68,7 @@ pub fn run(id: &str) -> i32 {
 }
 
 fn now() -> Result<String, &'static str> {
-    OffsetDateTime::now_utc()
-        .format(&Rfc3339)
+    crate::seams::format_receipt_timestamp(crate::seams::CliSeams::system().clock())
         .map_err(|_| "STATUS_UNAVAILABLE")
 }
 

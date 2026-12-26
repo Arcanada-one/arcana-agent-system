@@ -33,7 +33,7 @@ impl Driver<'_> {
         // Hoisted above the loop so a second lap measures the same streak.
         let started = *state
             .connector_failure_since
-            .get_or_insert_with(Instant::now);
+            .get_or_insert_with(|| self.clock.now_instant());
         // The loop exists for one transition: the in-flight wait owns its own
         // re-dispatches, so a poll refused by something that is NOT "still in
         // flight" is judged here, by its own counters, without going back
@@ -69,7 +69,7 @@ impl Driver<'_> {
                 state.terminal_detail = Some(connector_fatal_detail(
                     error,
                     turn_attempts,
-                    started.elapsed(),
+                    self.clock.now_instant().saturating_duration_since(started),
                     FatalCause::UpstreamAttemptBudgetExhausted {
                         attempt_budget: self.connector.upstream_attempt_budget(),
                         model: dispatch.model,
@@ -105,7 +105,7 @@ impl Driver<'_> {
                 state.terminal_detail = Some(connector_fatal_detail(
                     error,
                     attempts,
-                    started.elapsed(),
+                    self.clock.now_instant().saturating_duration_since(started),
                     FatalCause::NotRetryable,
                 ));
                 return Recovered::Step(StepResult::Terminal(TerminalReason::ConnectorFatal, None));
@@ -132,7 +132,7 @@ impl Driver<'_> {
                 state.terminal_detail = Some(connector_fatal_detail(
                     error,
                     attempts,
-                    started.elapsed(),
+                    self.clock.now_instant().saturating_duration_since(started),
                     FatalCause::RetriesSpent { limit, class },
                 ));
                 return Recovered::Step(StepResult::Terminal(TerminalReason::ConnectorFatal, None));
@@ -142,7 +142,7 @@ impl Driver<'_> {
                 Err(step) => return Recovered::Step(step),
             };
             if !wait.is_zero() {
-                tokio::time::sleep(wait).await;
+                self.clock.sleep(wait).await;
             }
             // Ctrl-C during the pause must not let another dispatch go out.
             if self.cancel.is_cancelled() {
@@ -185,7 +185,7 @@ impl Driver<'_> {
             state.terminal_detail = Some(connector_fatal_detail(
                 error,
                 state.turn_attempts(),
-                started.elapsed(),
+                self.clock.now_instant().saturating_duration_since(started),
                 FatalCause::PauseBudgetSpent {
                     budget: self.config.connector_retry_pause_budget,
                 },

@@ -16,6 +16,14 @@ path = "src/lib.rs"
 name = "arcana"
 path = "src/main.rs"
 
+[features]
+default = []
+test-seams = [
+    "arcana-core/test-seams",
+    "arcana-tools/test-seams",
+    "arcana-connectors/test-seams",
+]
+
 [dependencies]
 arcana-connectors = { workspace = true }
 arcana-core = { workspace = true }

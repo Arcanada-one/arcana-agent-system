@@ -15,6 +15,7 @@ pub mod grep;
 pub mod model_call;
 pub mod path_guard;
 pub mod read;
+pub mod seams;
 pub mod webfetch;
 pub mod write;
 

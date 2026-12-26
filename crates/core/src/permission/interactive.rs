@@ -70,11 +70,29 @@ impl AutoFromEnv {
         Self { directive }
     }
 
+    /// Construct a layer by reading `ARCANA_PERMISSION_AUTO` through an
+    /// explicit [`crate::seams::EnvSeam`] without touching ambient OS state.
+    #[must_use]
+    pub fn from_env_seam(env: &dyn crate::seams::EnvSeam) -> Self {
+        let directive = env
+            .get(ENV_AUTO_DIRECTIVE)
+            .map_or(InteractiveDirective::Ask, |raw| {
+                InteractiveDirective::parse(&raw)
+            });
+        Self { directive }
+    }
+
     /// Construct a layer with an explicit directive — exposed for tests
     /// and CLI bootstrap that resolves the directive elsewhere.
     #[must_use]
     pub fn with_directive(directive: InteractiveDirective) -> Self {
         Self { directive }
+    }
+
+    /// Inspect the resolved directive.
+    #[must_use]
+    pub const fn directive(&self) -> InteractiveDirective {
+        self.directive
     }
 }
 

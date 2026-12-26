@@ -144,6 +144,7 @@ dependencies = [
 name = "arcana-core"
 version = "0.2.0"
 dependencies = [
+ "arcana-execution-boundary",
  "async-trait",
  "base64 0.23.1",
  "blake3",

@@ -22,6 +22,7 @@ pub mod permission_prompt;
 pub mod receipt;
 pub mod repl;
 pub mod run;
+pub mod seams;
 pub mod status;
 pub mod status_watch;
 pub mod subagent;

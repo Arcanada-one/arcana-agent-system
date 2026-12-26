@@ -33,6 +33,7 @@ use crate::prompt_budget::{
     self, DEFAULT_CONTEXT_BUDGET_UTF16_UNITS, DEFAULT_TOOL_RESULT_BUDGET_UTF16_UNITS,
     MC_FIELD_MAX_UTF16_UNITS,
 };
+use crate::seams::{ClockSeam, SystemSeams};
 use crate::tool_dialect::{self, DialectMatch};
 
 mod in_flight;
@@ -1478,6 +1479,7 @@ pub struct Driver<'a> {
     cost: Arc<CostTracker>,
     cancel: CancellationToken,
     config: DriverConfig,
+    clock: Arc<dyn ClockSeam>,
 }
 
 /// The request one dispatch of this turn carries, kept whole.
@@ -1865,7 +1867,16 @@ impl<'a> Driver<'a> {
             cost,
             cancel,
             config,
+            clock: SystemSeams::new().clock_arc(),
         }
+    }
+
+    /// Inject an explicit [`ClockSeam`] (defaults to [`crate::seams::SystemClock`]
+    /// from [`SystemSeams`]).
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn ClockSeam>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Empty output for a config that must not start a run.
@@ -2410,7 +2421,7 @@ No other markup is executed, whatever your training says. \
             req.first_dispatch_measurement = self.config.first_dispatch_measurement.clone();
         }
         // Last, so the fingerprint it records covers the finished request.
-        if intent.stamp(&mut req, Instant::now()) == IntentDecision::Replaced {
+        if intent.stamp(&mut req, self.clock.now_instant()) == IntentDecision::Replaced {
             // Not a `tracing` call: the CLI installs no subscriber, so this is
             // the only way the line is ever seen.
             eprintln!(

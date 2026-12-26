@@ -620,8 +620,7 @@ fn produced_by() -> String {
 /// an empty string would be a receipt that claims no measurement time — so the
 /// fallback says exactly that instead.
 fn measured_at() -> String {
-    time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
+    crate::seams::format_receipt_timestamp(crate::seams::CliSeams::system().clock())
         .unwrap_or_else(|_| "not_measured".to_owned())
 }
 

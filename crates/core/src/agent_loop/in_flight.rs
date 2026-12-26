@@ -65,7 +65,8 @@ impl Driver<'_> {
             // `started` is only the fallback: it is later than the dispatch, so
             // it can only shorten the wait, the safe direction.
             let dispatched = state.intent.dispatched_at().unwrap_or(started);
-            let waited = Instant::now().saturating_duration_since(dispatched);
+            let now = self.clock.now_instant();
+            let waited = now.saturating_duration_since(dispatched);
             let Some(remaining) = budget
                 .checked_sub(waited)
                 .filter(|remaining| !remaining.is_zero())
@@ -73,7 +74,7 @@ impl Driver<'_> {
                 state.terminal_detail = Some(connector_fatal_detail(
                     error,
                     state.turn_attempts(),
-                    started.elapsed(),
+                    now.saturating_duration_since(started),
                     FatalCause::InFlightWaitSpent {
                         waited,
                         budget,
@@ -103,7 +104,7 @@ impl Driver<'_> {
                 )
             );
             if !wait.is_zero() {
-                tokio::time::sleep(wait).await;
+                self.clock.sleep(wait).await;
             }
             // The step-level cancel check cannot see this loop; Ctrl-C during
             // a poll must not let another request go out.

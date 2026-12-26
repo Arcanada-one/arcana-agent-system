@@ -8,6 +8,10 @@ repository.workspace = true
 authors.workspace = true
 description = "Built-in tools: Read, Write, Edit, Grep, Bash, WebFetch, ArcanaSearch"
 
+[features]
+default = []
+test-seams = ["arcana-core/test-seams"]
+
 [dependencies]
 arcana-connectors = { workspace = true }
 arcana-core = { workspace = true }

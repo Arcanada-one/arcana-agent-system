@@ -8,7 +8,12 @@ repository.workspace = true
 authors.workspace = true
 description = "Core library: agent loop, tool dispatcher, context management"
 
+[features]
+default = []
+test-seams = []
+
 [dependencies]
+arcana-execution-boundary = { workspace = true }
 async-trait = "0.1"
 # Argana hands the contract's digest preimage over as `canonical.bytes_b64`;
 # one decode and one sha256 is the whole of the client's check.
