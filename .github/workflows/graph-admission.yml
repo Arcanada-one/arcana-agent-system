@@ -741,7 +741,7 @@ jobs:
 
       - name: Node toolchain for the declared verifier (B6)
         if: steps.derived.outputs.declared == 'yes'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: ${{ steps.derived.outputs.node_version || inputs.derived_artefact_node_version }}
 
@@ -759,7 +759,7 @@ jobs:
 
       - name: Node for the pinned admission-selftest compiler
         if: steps.derived.outputs.declared != 'yes'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '24.20.0'
 
@@ -1035,7 +1035,7 @@ jobs:
 
       - name: Node for the fixed caller dependency setup
         if: inputs.candidate_dependency_setup_required || inputs.candidate_dependency_setup != ''
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: ${{ steps.candidate_dependency_setup.outputs.node_version }}
           cache: pnpm
@@ -1098,7 +1098,7 @@ jobs:
 
       - name: Pin Node for canonical Auth candidate verification
         if: github.repository == 'Arcanada-one/auth-arcana'
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.candidate_auth_dependency_setup.outputs.node_version }}
 
