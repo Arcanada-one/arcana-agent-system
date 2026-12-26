@@ -172,6 +172,7 @@ mod tests {
                 status: "success".to_owned(),
                 error: None,
                 first_dispatch_observation: None,
+                finish_reason: None,
             })
         }
     }

@@ -43,7 +43,7 @@ message instead:
 | Code | Condition |
 |------|-----------|
 | `0` | The run reached `Completed`, executed at least one tool call, **and** left an effect — the working tree after the run differs from the working tree before it, unless the task was dispatched with `--read-only`. |
-| `1` | The run failed, or never started: `--live` prerequisites unmet, `--cwd` unresolvable, no task, unreadable `permissions.toml`, audit-log setup failure, `NoAction` (the model answered without executing a single tool call), `ResponseTruncated` (two replies in a row were cut off by the model's output limit mid tool call), `UnsupportedToolCallFormat` (the model asked for a tool in an encoding this runner cannot execute, and repeated it after being told the one it reads), `RequestTooLarge` (the transcript could not be compacted into the connector's 100 000-character per-field request limit), `NoEffect` (the run completed and the working tree is byte-for-byte what it was — see below), `ClaimedButAbsent` (the run changed something, and the final message named a path that is not on disk), or any other non-`Completed` terminal verdict (including `PermissionDenied` on a refused tool call). |
+| `1` | The run failed, or never started: `--live` prerequisites unmet, `--cwd` unresolvable, no task, unreadable `permissions.toml`, audit-log setup failure, `EmptyResponse` (the model returned an empty or whitespace-only reply), `NoAction` (the model answered without executing a single tool call), `ResponseTruncated` (two replies in a row were cut off by the model's output limit mid tool call), `UnsupportedToolCallFormat` (the model asked for a tool in an encoding this runner cannot execute, and repeated it after being told the one it reads), `RequestTooLarge` (the transcript could not be compacted into the connector's 100 000-character per-field request limit), `NoEffect` (the run completed and the working tree is byte-for-byte what it was — see below), `ClaimedButAbsent` (the run changed something, and the final message named a path that is not on disk), or any other non-`Completed` terminal verdict (including `PermissionDenied` on a refused tool call). |
 | `130` | The operator interrupted the run; the spend line reports what the interrupted dispatch cost. |
 
 The last line of stdout is always `ARCANA_RUN_DONE <json>`, printed even when
@@ -105,6 +105,14 @@ has been created successfully.` in one turn, called nothing, created nothing —
 and the run reported `"completed":true` and exited `0`. The marker now carries
 `tool_calls`, the number of tool calls the executor actually carried out, and
 `"completed":true` with `"tool_calls":0` cannot be printed.
+
+`EmptyResponse` ends any run whose model reply is empty or whitespace-only with
+`"completed":false` and exit code `1`, whether or not the run required tool
+calls. When the connector reports a stop or finish reason (such as
+`content_filter`, `safety`, or `length`), the runner preserves it in
+`finish_reason`, the `error` detail of `ARCANA_RUN_DONE`, and the run audit
+log's `empty_response` event so a filter refusal is distinct from an
+unexplained empty reply.
 
 ### `mcp serve` exit codes
 

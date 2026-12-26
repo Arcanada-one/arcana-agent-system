@@ -49,7 +49,7 @@ interpret its absence — which looks identical to a crash.
 | Field | Meaning |
 |-------|---------|
 | `completed` | The run did the work. Never `true` with `tool_calls` at `0`, and never `true` when `effect.tree_changed` is `false` unless the task was declared `--read-only`. |
-| `reason` | The terminal verdict (`Completed`, `NoAction`, `ResponseTruncated`, `UnsupportedToolCallFormat`, `PermissionDenied`, `MaxTurns`, `NotStarted`, …). |
+| `reason` | The terminal verdict (`Completed`, `EmptyResponse`, `NoAction`, `ResponseTruncated`, `UnsupportedToolCallFormat`, `PermissionDenied`, `MaxTurns`, `NotStarted`, …). |
 | `turns` | Connector attempts consumed. |
 | `tool_calls` | Tool calls the executor **actually carried out**. Not intent: a call the policy refused, or one the model only described in prose, is not counted. |
 | `cost_usd_micros` | Spend for the run, in micro-USD. |
@@ -58,7 +58,7 @@ interpret its absence — which looks identical to a crash.
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | The run completed and executed at least one tool call. `completed` is `true`. |
-| `1` | The run failed, or never started (no key, unreachable connector, bad `--cwd`, missing task, unreadable `permissions.toml`), or ended on `NoAction`, `NoEffect`, `ClaimedButAbsent`, `ResponseTruncated` or `UnsupportedToolCallFormat`. |
+| `1` | The run failed, or never started (no key, unreachable connector, bad `--cwd`, missing task, unreadable `permissions.toml`), or ended on `EmptyResponse`, `NoAction`, `NoEffect`, `ClaimedButAbsent`, `ResponseTruncated` or `UnsupportedToolCallFormat`. |
 | `130` | The operator interrupted it. The spend line above the marker is what the interrupted dispatch cost. |
 
 ### A run that claimed to have done the work

@@ -957,4 +957,51 @@ mod tests {
             "https://connector.arcanada.ai/execute"
         );
     }
+
+    #[test]
+    fn parse_success_envelope_preserves_finish_and_stop_reason() {
+        for (field, value) in [
+            ("finishReason", "content_filter"),
+            ("finish_reason", "safety"),
+            ("stop_reason", "max_tokens"),
+        ] {
+            let body = serde_json::json!({
+                "id": "env-1",
+                "connector": "deepseek",
+                "model": "deepseek-chat",
+                "result": "",
+                "usage": {
+                    "inputTokens": 4,
+                    "outputTokens": 0,
+                    "totalTokens": 4,
+                    "costUsd": 0.0
+                },
+                "latencyMs": 10,
+                "status": "success",
+                field: value
+            });
+            let bytes = serde_json::to_vec(&body).unwrap();
+            let parsed =
+                parse_success_envelope(&bytes, Some("application/json".to_owned())).unwrap();
+            assert_eq!(parsed.finish_reason.as_deref(), Some(value), "{field}");
+        }
+
+        let without = serde_json::json!({
+            "id": "env-2",
+            "connector": "deepseek",
+            "model": "deepseek-chat",
+            "result": "OK",
+            "usage": {
+                "inputTokens": 4,
+                "outputTokens": 1,
+                "totalTokens": 5,
+                "costUsd": 0.0
+            },
+            "latencyMs": 10,
+            "status": "success"
+        });
+        let bytes = serde_json::to_vec(&without).unwrap();
+        let parsed = parse_success_envelope(&bytes, Some("application/json".to_owned())).unwrap();
+        assert_eq!(parsed.finish_reason, None);
+    }
 }

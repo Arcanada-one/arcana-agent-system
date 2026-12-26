@@ -613,6 +613,7 @@ mod tests {
             status: "success".into(),
             error: None,
             first_dispatch_observation: None,
+            finish_reason: None,
         }
     }
 

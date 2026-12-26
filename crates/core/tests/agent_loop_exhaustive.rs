@@ -21,7 +21,7 @@ const CONTINUE_VARIANTS: usize = 10;
 // Was 8 while the enum had 9 variants, and the `all` array below simply left
 // `AuditFatal` out — a test named "exhaustive" that had stopped being so. Both
 // are corrected here rather than only extended for `NoAction`.
-const TERMINAL_VARIANTS: usize = 12;
+const TERMINAL_VARIANTS: usize = 14;
 
 fn classify_continue(reason: ContinueReason) -> &'static str {
     match reason {
@@ -53,6 +53,7 @@ fn classify_terminal(reason: TerminalReason) -> &'static str {
         TerminalReason::ResponseTruncated => "response_truncated",
         TerminalReason::UnsupportedToolCallFormat => "unsupported_tool_call_format",
         TerminalReason::RequestTooLarge => "request_too_large",
+        TerminalReason::EmptyResponse => "empty_response",
     }
 }
 
@@ -100,6 +101,8 @@ fn all_terminal_variants_are_distinct() {
         TerminalReason::NoAction,
         TerminalReason::ResponseTruncated,
         TerminalReason::UnsupportedToolCallFormat,
+        TerminalReason::RequestTooLarge,
+        TerminalReason::EmptyResponse,
     ];
     assert_eq!(all.len(), TERMINAL_VARIANTS);
 

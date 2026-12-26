@@ -100,6 +100,7 @@ impl ModelConnector for ContractEnforcingConnector {
             status: "success".to_string(),
             error: None,
             first_dispatch_observation: None,
+            finish_reason: None,
         })
     }
 }

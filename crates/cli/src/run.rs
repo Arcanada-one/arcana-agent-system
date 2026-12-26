@@ -1074,6 +1074,7 @@ pub fn report_run(summary: &RunSummary, root: &Path) -> i32 {
             compactions: out.compactions,
             root,
             error: detail,
+            finish_reason: out.finish_reason.as_deref(),
             effect: Some(effect),
         })
     );
@@ -1106,6 +1107,7 @@ fn exit_failed(error: &str, root: &Path) -> i32 {
             compactions: 0,
             root,
             error: Some(error),
+            finish_reason: None,
             // A run that never started had no tree to compare. `null`, not an
             // empty object that would read as "measured, and nothing changed".
             effect: None,
@@ -1146,6 +1148,9 @@ pub struct DoneMarker<'a> {
     pub compactions: u32,
     pub root: &'a Path,
     pub error: Option<&'a str>,
+    /// Provider or connector stop reason on the final model reply, when
+    /// reported.
+    pub finish_reason: Option<&'a str>,
     /// What the run left on disk, or `None` when there was no run to measure.
     pub effect: Option<&'a Effect>,
 }
@@ -1164,6 +1169,7 @@ pub fn done_marker_body(marker: &DoneMarker<'_>) -> String {
         compactions,
         root,
         error,
+        finish_reason,
         effect,
     } = *marker;
     let body = serde_json::json!({
@@ -1185,6 +1191,7 @@ pub fn done_marker_body(marker: &DoneMarker<'_>) -> String {
         "compactions": compactions,
         "workspace": root.display().to_string(),
         "error": error,
+        "finish_reason": finish_reason,
         // The evidence the count above cannot give: two tree digests, the
         // tools that ran by name, and every path the model's closing sentence
         // claimed that is not on disk. `null` only when there was no run.
@@ -1305,6 +1312,7 @@ mod tests {
             compactions: 2,
             root: Path::new("/tmp"),
             error: Some(detail),
+            finish_reason: None,
             effect: None,
         });
         let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -1328,6 +1336,7 @@ mod tests {
             compactions: 3,
             root: Path::new("/tmp"),
             error: None,
+            finish_reason: None,
             effect: None,
         });
         let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -1357,6 +1366,7 @@ mod tests {
             compactions: 0,
             root: Path::new("/tmp"),
             error: Some("boom"),
+            finish_reason: None,
             effect: None,
         });
         let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -1379,6 +1389,7 @@ mod tests {
             first_dispatch_observation: None,
             compactions: 0,
             terminal_detail: None,
+            finish_reason: None,
         }
     }
 
@@ -1475,6 +1486,7 @@ mod tests {
             compactions: 0,
             root: Path::new("/tmp"),
             error: None,
+            finish_reason: None,
             effect: Some(&run.effect),
         });
         let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -1487,5 +1499,42 @@ mod tests {
         );
         assert_eq!(parsed["effect"]["executed_tools"]["read"], 9);
         assert_eq!(parsed["effect"]["writes"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn empty_response_is_never_completed_and_carries_finish_reason_in_marker() {
+        let mut out = outcome(TerminalReason::EmptyResponse, 1);
+        out.final_text = None;
+        out.finish_reason = Some("content_filter".to_owned());
+        out.terminal_detail =
+            Some("model returned empty response (finish_reason: content_filter)".to_owned());
+        let run = summary(out, true, EffectExpectation::ReadOnly);
+        let (completed, reason) = verdict_of(&run);
+        assert!(!completed);
+        assert_eq!(reason, "EmptyResponse");
+        assert_eq!(crate::interrupt::exit_code(run.out.reason), 1);
+
+        let body = done_marker_body(&DoneMarker {
+            completed,
+            reason: &reason,
+            turns: run.out.turns,
+            tool_calls: run.out.tool_calls,
+            tool_calls_attempted: run.out.tool_calls_attempted,
+            tool_calls_denied: run.out.tool_calls_denied,
+            cost_usd_micros: run.out.cost.total_cost_usd_micros,
+            compactions: run.out.compactions,
+            root: Path::new("/tmp"),
+            error: run.out.terminal_detail.as_deref(),
+            finish_reason: run.out.finish_reason.as_deref(),
+            effect: Some(&run.effect),
+        });
+        let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(parsed["completed"], false);
+        assert_eq!(parsed["reason"], "EmptyResponse");
+        assert_eq!(parsed["finish_reason"], "content_filter");
+        assert_eq!(
+            parsed["error"],
+            "model returned empty response (finish_reason: content_filter)"
+        );
     }
 }

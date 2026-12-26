@@ -836,6 +836,7 @@ fn canned_response(result: &str, cost_usd: f64) -> ConnectorResponse {
         status: "success".to_owned(),
         error: None,
         first_dispatch_observation: None,
+        finish_reason: None,
     }
 }
 

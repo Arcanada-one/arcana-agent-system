@@ -264,6 +264,7 @@ fn done_marker_keys() -> BTreeSet<String> {
         compactions: 0,
         root: Path::new("/tmp/arcana-printed-output"),
         error: None,
+        finish_reason: None,
         effect: None,
     };
     for source in [
@@ -751,6 +752,7 @@ fn the_check_is_green_on_the_lines_the_writers_produce() {
         compactions: 0,
         root: Path::new("/tmp/arcana-printed-output"),
         error: None,
+        finish_reason: None,
         effect: None,
     });
     let page = format!("# Page\n\n```text\n{refusal}\n{marker}\n{DONE_MARKER} {run_marker}\n```\n");
@@ -833,6 +835,7 @@ fn the_done_marker_keys_come_from_the_writer() {
         "compactions",
         "workspace",
         "error",
+        "finish_reason",
         "effect",
         "code",
     ] {

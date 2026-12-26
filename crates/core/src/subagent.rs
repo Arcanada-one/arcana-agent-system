@@ -655,6 +655,7 @@ mod tests {
             first_dispatch_observation: None,
             compactions: 0,
             terminal_detail: None,
+            finish_reason: None,
         });
         assert_eq!(
             summary,

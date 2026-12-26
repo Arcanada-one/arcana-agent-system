@@ -197,4 +197,22 @@ async fn driver_terminal_mapping() {
         out.turns, 1,
         "a failed connector attempt still consumes a turn"
     );
+
+    // 9. EmptyResponse — an empty reply terminates fail-closed instead of Completed.
+    let out = run_scenario(
+        ScriptedConnector::new(vec![response("", 0.0)]),
+        ToolDispatcher::new(),
+        common::allow_cascade(),
+        HookChain::new(),
+        CancellationToken::new(),
+        DriverConfig::new("scripted"),
+    )
+    .await;
+    assert_eq!(
+        out.reason,
+        TerminalReason::EmptyResponse,
+        "empty reply → EmptyResponse"
+    );
+    assert!(out.final_text.is_none());
+    assert_eq!(out.turns, 1);
 }

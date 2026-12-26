@@ -133,6 +133,8 @@ pub struct RunSection {
     pub turns: u32,
     pub compactions: u32,
     pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
 }
 
 /// `ReadinessReceipt/v1`.
@@ -240,6 +242,7 @@ pub fn build(
             turns: out.turns,
             compactions: out.compactions,
             detail: out.terminal_detail.clone(),
+            finish_reason: out.finish_reason.clone(),
         },
     }
 }

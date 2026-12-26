@@ -394,6 +394,17 @@ pub enum TerminalReason {
     /// is not charged. Reporting it as `ConnectorFatal` would blame the
     /// connector for a limit the caller overran.
     RequestTooLarge,
+    /// The model returned an empty or whitespace-only reply.
+    ///
+    /// Distinct from [`Self::Completed`] and [`Self::NoAction`] on purpose: an
+    /// empty or blank answer is never a finished run, even when
+    /// [`DriverConfig::require_action`] is `false`. When the connector also
+    /// reported a stop reason (for example `"content_filter"` or `"safety"`),
+    /// it is carried on [`RunOutput::finish_reason`],
+    /// [`RunOutput::terminal_detail`], and the `"empty_response"` run audit
+    /// event so a filter refusal is distinguishable from an unexplained empty
+    /// answer.
+    EmptyResponse,
 }
 
 impl TerminalReason {
@@ -433,6 +444,7 @@ impl TerminalReason {
                 "the model asked for a tool in a format this runner cannot execute, and \
                  repeated it after being told the expected one; nothing was executed"
             }
+            Self::EmptyResponse => "the model returned an empty or whitespace-only response",
         }
     }
 
@@ -520,6 +532,15 @@ pub enum AssistantAction {
         /// What specifically made the attempt uncallable.
         detail: String,
     },
+    /// The model returned an empty or whitespace-only reply.
+    ///
+    /// Neither an action nor an answer: an empty reply must never be treated as
+    /// [`Self::Final`] or [`TerminalReason::Completed`]. `finish_reason` carries
+    /// the trimmed stop/finish reason reported by the connector, if any.
+    Empty {
+        /// Optional connector stop/finish reason (for example `"content_filter"`).
+        finish_reason: Option<String>,
+    },
 }
 
 /// Fence that opens a tool-call block inside a bare text response.
@@ -530,18 +551,37 @@ const CODE_FENCE: &str = "```";
 /// Label for this runner's own encoding, used in corrections and log lines.
 const CANONICAL_DIALECT: &str = "a fenced `tool_call` block";
 
-/// Classify a [`ConnectorResponse`] into an [`AssistantAction`].
+/// Normalize an optional wire stop/finish reason: trim surrounding whitespace
+/// and treat blank strings as absent (`None`).
+fn normalize_finish_reason(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Format operator-facing detail for an empty or whitespace-only model reply,
+/// preserving the connector's stop/finish reason when one was reported.
+fn empty_response_detail(blank: bool, finish_reason: Option<&str>) -> String {
+    let kind = if blank { "whitespace-only" } else { "empty" };
+    match finish_reason {
+        Some(reason) => format!("model returned {kind} response (finish_reason: {reason})"),
+        None => format!("model returned {kind} response (no finish_reason reported)"),
+    }
+}
+
 /// Classify a [`ConnectorResponse`] into an [`AssistantAction`].
 /// Convention: a single fenced block tagged `tool_call` whose body parses as
 /// `{"name": <string>, "input": <json>}` is an intended tool call. A block
 /// that was opened and never closed is [`AssistantAction::Truncated`].
 ///
-/// Four outcomes, not two. A reply that names a tool in a way we recognise
-/// (this runner's fence with an unusable body, `DeepSeek`'s native `invoke`
-/// markup, a bare `OpenAI`-shaped JSON object) is an
+/// Five outcomes, not two. An empty or whitespace-only reply is
+/// [`AssistantAction::Empty`], never an answer. A reply that names a tool in a
+/// way we recognise (this runner's fence with an unusable body, `DeepSeek`'s
+/// native `invoke` markup, a bare `OpenAI`-shaped JSON object) is an
 /// [`AssistantAction::MalformedToolCall`], never an answer: reading it as prose
 /// would end a run `Completed` having done nothing (`crate::tool_dialect`).
-/// Only a reply with no tool-call attempt in it is [`AssistantAction::Final`].
+/// Only a non-blank reply with no tool-call attempt in it is
+/// [`AssistantAction::Final`].
 ///
 /// Fail-closed still holds where it matters: the fallback is never an
 /// unchecked dispatch. A [`AssistantAction::MalformedToolCall`] executes
@@ -549,14 +589,14 @@ const CANONICAL_DIALECT: &str = "a fenced `tool_call` block";
 /// downstream exactly like a canonical one — this seam only classifies.
 #[must_use]
 pub fn interpret(resp: &ConnectorResponse) -> AssistantAction {
+    if resp.result.trim().is_empty() {
+        return AssistantAction::Empty {
+            finish_reason: normalize_finish_reason(resp.finish_reason.as_deref()),
+        };
+    }
     match scan_tool_call(&resp.result) {
-        // An open fence is the only local evidence of truncation: Model
-        // Connector's `ConnectorResponse` has no finish/stop reason
-        // (`src/connectors/interfaces/connector.interface.ts:42`) and the
-        // DeepSeek adapter drops the provider's `choices[].finish_reason`
-        // (`src/connectors/deepseek/deepseek.connector.ts:4,82`). If that
-        // contract grows the field, it becomes the primary signal and this scan
-        // the fallback.
+        // An open fence remains the local evidence of truncation when the
+        // connector does not populate `finish_reason`.
         ToolCallBlock::Unterminated => AssistantAction::Truncated {
             bytes: resp.result.len(),
         },
@@ -1421,6 +1461,10 @@ pub struct RunOutput {
     /// validation error itself), so an operator can tell a policy refusal from
     /// a misspelt argument.
     pub terminal_detail: Option<String>,
+    /// Stop/finish reason reported by the connector on the final model reply
+    /// (for example `"stop"`, `"content_filter"`, `"safety"`, `"length"`),
+    /// when the connector provided one.
+    pub finish_reason: Option<String>,
 }
 
 /// The agent-loop driver. Borrows its collaborators; owns only run config and
@@ -1699,6 +1743,8 @@ struct RunState {
     refused_calls: std::collections::HashMap<String, u32>,
     /// What refused the run, carried out of the step that decided to stop.
     terminal_detail: Option<String>,
+    /// Normalized stop/finish reason from the most recent connector reply.
+    finish_reason: Option<String>,
     /// Consecutive replies cut off by the output limit since the last one that
     /// parsed.
     truncation_retries: u32,
@@ -1747,6 +1793,7 @@ impl RunState {
             malformed_calls: 0,
             compactions: 0,
             terminal_detail: None,
+            finish_reason: None,
             spilled: 0,
             rejected: 0,
             denied: 0,
@@ -1836,6 +1883,7 @@ impl<'a> Driver<'a> {
             first_dispatch_observation: None,
             compactions: 0,
             terminal_detail: None,
+            finish_reason: None,
         }
     }
 
@@ -1873,6 +1921,7 @@ impl<'a> Driver<'a> {
             first_dispatch_observation: state.first_dispatch_observation,
             compactions: state.compactions,
             terminal_detail: state.terminal_detail.take(),
+            finish_reason: state.finish_reason.take(),
         }
     }
 
@@ -2105,7 +2154,26 @@ impl<'a> Driver<'a> {
     /// truncation recovery, final text (with abort delivery and the no-action
     /// nudge), tool admission, and malformed-tool correction.
     async fn settle_reply(&self, state: &mut RunState, resp: &ConnectorResponse) -> StepResult {
+        state.finish_reason = normalize_finish_reason(resp.finish_reason.as_deref());
         match interpret(resp) {
+            AssistantAction::Empty { finish_reason } => {
+                if self.cancel.is_cancelled() {
+                    return StepResult::Terminal(TerminalReason::AbortedByOperator, None);
+                }
+                let blank = !resp.result.is_empty();
+                state.terminal_detail =
+                    Some(empty_response_detail(blank, finish_reason.as_deref()));
+                if let Some(step) = self.record_empty_response(
+                    state.attempts,
+                    state.selected.last().map(String::as_str),
+                    finish_reason.as_deref(),
+                    blank,
+                    resp.result.len(),
+                ) {
+                    return step;
+                }
+                StepResult::Terminal(TerminalReason::EmptyResponse, None)
+            }
             // Handled before the history is written: the fragment is
             // deliberately NOT kept. Feeding a half-emitted call back would put
             // words in the model's mouth, and it is large by construction, so
@@ -2583,6 +2651,32 @@ same call again, unchanged, ends the run."
         }
     }
 
+    /// Record an empty or whitespace-only model reply in the run audit log,
+    /// carrying the connector's stop/finish reason when one was reported.
+    ///
+    /// Fail-closed like [`Self::record_dispatch`] and [`Self::record_abort`]:
+    /// an audit append failure surfaces as [`TerminalReason::AuditFatal`].
+    fn record_empty_response(
+        &self,
+        turn: u32,
+        model: Option<&str>,
+        finish_reason: Option<&str>,
+        blank: bool,
+        result_bytes: usize,
+    ) -> Option<StepResult> {
+        let fields = serde_json::json!({
+            "turn": turn,
+            "model": model,
+            "finish_reason": finish_reason,
+            "blank": blank,
+            "result_bytes": result_bytes,
+        });
+        match self.executor.record_run_event("empty_response", &fields) {
+            Ok(()) => None,
+            Err(_) => Some(StepResult::Terminal(TerminalReason::AuditFatal, None)),
+        }
+    }
+
     /// Append this dispatch's exact request to the operator's transcript file.
     ///
     /// Only when they asked for one. The system prompt is written with the
@@ -2794,7 +2888,8 @@ fn reduce_terminal(reason: TerminalReason) -> LoopControl {
         | TerminalReason::NoAction
         | TerminalReason::ResponseTruncated
         | TerminalReason::UnsupportedToolCallFormat
-        | TerminalReason::RequestTooLarge => LoopControl::Stop(reason),
+        | TerminalReason::RequestTooLarge
+        | TerminalReason::EmptyResponse => LoopControl::Stop(reason),
     }
 }
 
@@ -2808,7 +2903,7 @@ mod terminal_reason_tests {
     /// A `const` array with an explicit length is not an exhaustive match, so
     /// the compiler cannot flag a missing variant; the test below asserts the
     /// length against the enum's own count.
-    const ALL: [TerminalReason; 13] = [
+    const ALL: [TerminalReason; 14] = [
         TerminalReason::Completed,
         TerminalReason::MaxTurns,
         TerminalReason::MaxCostUsd,
@@ -2822,6 +2917,7 @@ mod terminal_reason_tests {
         TerminalReason::ResponseTruncated,
         TerminalReason::UnsupportedToolCallFormat,
         TerminalReason::RequestTooLarge,
+        TerminalReason::EmptyResponse,
     ];
 
     /// A variant added to the enum without being added to [`ALL`] is a
@@ -2845,6 +2941,7 @@ mod terminal_reason_tests {
                 TerminalReason::ResponseTruncated => 10,
                 TerminalReason::UnsupportedToolCallFormat => 11,
                 TerminalReason::RequestTooLarge => 12,
+                TerminalReason::EmptyResponse => 13,
             }
         }
         let mut seen = [false; ALL.len()];

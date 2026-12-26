@@ -59,6 +59,7 @@ pub fn response(result: &str, cost_usd: f64) -> ConnectorResponse {
         status: "success".to_string(),
         error: None,
         first_dispatch_observation: None,
+        finish_reason: None,
     }
 }
 

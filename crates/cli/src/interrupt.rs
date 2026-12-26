@@ -309,8 +309,20 @@ fn decide(shared: &Arc<Shared>) -> Decision {
 pub fn exit_code(reason: arcana_core::agent_loop::TerminalReason) -> i32 {
     use arcana_core::agent_loop::TerminalReason;
     match reason {
+        TerminalReason::Completed => 0,
         TerminalReason::AbortedByOperator => EXIT_INTERRUPTED,
-        other => i32::from(!other.is_success()),
+        TerminalReason::MaxTurns
+        | TerminalReason::MaxCostUsd
+        | TerminalReason::AbortedByHook
+        | TerminalReason::PermissionDenied
+        | TerminalReason::ContextWindowExhausted
+        | TerminalReason::ConnectorFatal
+        | TerminalReason::AuditFatal
+        | TerminalReason::NoAction
+        | TerminalReason::ResponseTruncated
+        | TerminalReason::UnsupportedToolCallFormat
+        | TerminalReason::RequestTooLarge
+        | TerminalReason::EmptyResponse => 1,
     }
 }
 
@@ -415,6 +427,11 @@ mod tests {
             TerminalReason::PermissionDenied,
             TerminalReason::ContextWindowExhausted,
             TerminalReason::AuditFatal,
+            TerminalReason::NoAction,
+            TerminalReason::ResponseTruncated,
+            TerminalReason::UnsupportedToolCallFormat,
+            TerminalReason::RequestTooLarge,
+            TerminalReason::EmptyResponse,
         ] {
             assert_eq!(super::exit_code(reason), 1, "{reason:?}");
         }

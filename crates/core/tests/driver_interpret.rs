@@ -41,6 +41,7 @@ fn response_with(result: &str) -> ConnectorResponse {
         status: "success".to_string(),
         error: None,
         first_dispatch_observation: None,
+        finish_reason: None,
     }
 }
 
@@ -52,6 +53,7 @@ fn tag(action: &AssistantAction) -> &'static str {
         AssistantAction::Final { .. } => "final",
         AssistantAction::MalformedToolCall { .. } => "malformed",
         AssistantAction::Truncated { .. } => "truncated",
+        AssistantAction::Empty { .. } => "empty",
     }
 }
 

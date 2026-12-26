@@ -454,6 +454,18 @@ pub struct ConnectorResponse {
         skip_serializing_if = "Option::is_none"
     )]
     pub first_dispatch_observation: Option<UnverifiedFirstDispatchObservationV0>,
+    /// Provider or connector stop reason for this reply (for example `"stop"`,
+    /// `"length"`, `"content_filter"`, `"safety"`), when reported on the wire.
+    /// `None` when omitted or absent.
+    #[serde(
+        default,
+        rename = "finishReason",
+        alias = "finish_reason",
+        alias = "stopReason",
+        alias = "stop_reason",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub finish_reason: Option<String>,
 }
 
 /// Token / cost accounting attached to every response.
@@ -1152,5 +1164,62 @@ mod tests {
         .expect("deserialize null MC cache usage");
         assert_eq!(null_usage.cache_read_tokens, None);
         assert_eq!(null_usage.cache_write_tokens, None);
+    }
+
+    #[test]
+    fn connector_response_deserializes_finish_and_stop_reason_aliases() {
+        for (field, value) in [
+            ("finishReason", "content_filter"),
+            ("finish_reason", "safety"),
+            ("stopReason", "end_turn"),
+            ("stop_reason", "max_tokens"),
+        ] {
+            let raw = serde_json::json!({
+                "id": "5f2a1c9b-3e8d-4c0a-9e7f-1a2b3c4d5e6f",
+                "connector": "deepseek",
+                "model": "deepseek-chat",
+                "result": "",
+                "usage": {
+                    "inputTokens": 4, "outputTokens": 0, "totalTokens": 4, "costUsd": 0.0
+                },
+                "latencyMs": 42,
+                "status": "success",
+                field: value
+            });
+            let parsed: ConnectorResponse =
+                serde_json::from_value(raw).expect("deserialize finish/stop reason");
+            assert_eq!(parsed.finish_reason.as_deref(), Some(value), "{field}");
+            let reser = serde_json::to_value(&parsed).expect("re-serialize response");
+            assert_eq!(reser["finishReason"], value);
+        }
+
+        // Absent or null finish_reason stays None and is omitted on serialization.
+        for raw in [
+            serde_json::json!({
+                "id": "id-absent",
+                "connector": "deepseek",
+                "model": "deepseek-chat",
+                "result": "ok",
+                "usage": {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2, "costUsd": 0.0},
+                "latencyMs": 1,
+                "status": "success"
+            }),
+            serde_json::json!({
+                "id": "id-null",
+                "connector": "deepseek",
+                "model": "deepseek-chat",
+                "result": "ok",
+                "usage": {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2, "costUsd": 0.0},
+                "latencyMs": 1,
+                "status": "success",
+                "finishReason": null
+            }),
+        ] {
+            let parsed: ConnectorResponse =
+                serde_json::from_value(raw).expect("deserialize absent/null finishReason");
+            assert_eq!(parsed.finish_reason, None);
+            let reser = serde_json::to_value(&parsed).expect("re-serialize response");
+            assert!(reser.get("finishReason").is_none());
+        }
     }
 }
