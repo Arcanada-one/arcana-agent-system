@@ -34,7 +34,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use arcana_core::agent_loop::{Driver, DriverConfig, FirstDispatchPromptV0, RunOutput};
+use arcana_core::agent_loop::{
+    compact_history, history_to_compaction_entries, Driver, DriverConfig, FirstDispatchPromptV0,
+    HistoryEntry, RunOutput,
+};
+use arcana_core::compaction::{
+    compute_context_breakdown, AutoCompactConfig, CompactionConfigError, CompactionError,
+    CompactionMode, CompactionOutcome, ContextBreakdown, ContextBreakdownInput, TokenizerMode,
+};
 use arcana_core::connector::{
     ConnectorError, ConnectorResponse, ExecuteRequest, FirstDispatchMeasurementV0, ModelConnector,
     PromptVariantV0, Usage,
@@ -47,6 +54,8 @@ use arcana_core::hooks::HookChain;
 use arcana_core::permission::{
     AutoFromEnv, PermissionCascade, PermissionLayer, RuleLayer, SchemaLayer,
 };
+use arcana_core::prompt_budget::DEFAULT_CONTEXT_BUDGET_UTF16_UNITS;
+use arcana_core::seams::EnvSeam;
 use arcana_core::tool::{Tool, ToolDispatcher, ToolError, ToolInvocation, ToolOutput};
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
@@ -325,7 +334,24 @@ fn interactive_cascade() -> PermissionCascade {
     PermissionCascade::new(layers)
 }
 
-/// The composed capability core: connector, fused executor, and cost tracker.
+/// Deterministically render registered tool schemas for `/context` accounting.
+fn render_tool_schemas(dispatcher: &ToolDispatcher) -> String {
+    let mut out = String::new();
+    for entry in dispatcher.sorted_tool_schemas() {
+        let _ = writeln!(
+            out,
+            "{}: {} {}",
+            entry.name,
+            entry.description,
+            entry.canonical_schema_json()
+        );
+    }
+    out
+}
+
+/// The composed capability core: connector, fused executor, cost tracker, and
+/// persistent REPL session state (conversation history and optional compaction
+/// policy).
 ///
 /// Extracted from `run_demo_async` so the interactive REPL drives the SAME
 /// assembly instead of standing up a second one. The REPL builds this once and
@@ -337,6 +363,13 @@ pub struct Session {
     executor: CapabilityExecutor,
     cost: Arc<CostTracker>,
     audit_dir: PathBuf,
+    history: Vec<HistoryEntry>,
+    auto_compact: Option<AutoCompactConfig>,
+    context_budget_units: usize,
+    system_prompt: Option<String>,
+    instructions_text: Option<String>,
+    tools_text: String,
+    last_model: Option<String>,
 }
 
 impl Session {
@@ -352,6 +385,11 @@ impl Session {
 
     /// Assemble the capability core against an audit sink at `audit_dir`.
     ///
+    /// Loads optional compaction settings via
+    /// [`AutoCompactConfig::from_env_if_configured`]: when neither
+    /// `ARCANA_AUTO_COMPACT` nor `ARCANA_COMPACT_THRESHOLD` is set, legacy
+    /// turn behaviour stays unchanged; invalid explicit values fail closed.
+    ///
     /// Returns `None` when a component fails to initialise; the specific cause
     /// has already been reported on stderr, matching the surrounding
     /// exit-code-not-panic convention of this binary.
@@ -362,6 +400,15 @@ impl Session {
         audit_dir: PathBuf,
         permissions: PermissionMode,
     ) -> Option<Self> {
+        let auto_compact = match AutoCompactConfig::from_env_if_configured() {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                let refusal = CompactionError::InvalidConfig(err.to_string());
+                eprintln!("arcana: {refusal}");
+                return None;
+            }
+        };
+
         let connector = select_connector(live, measurement_requested)?;
 
         let mut dispatcher = ToolDispatcher::new();
@@ -369,6 +416,7 @@ impl Session {
             eprintln!("arcana: tool registration failed: {err}");
             return None;
         }
+        let tools_text = render_tool_schemas(&dispatcher);
 
         // An executor-OWNED AuditLog: in the C4 CapabilityExecutor the audit is
         // a field of the fused authorize→audit→execute transaction (single
@@ -395,6 +443,13 @@ impl Session {
             executor,
             cost: Arc::new(CostTracker::new()),
             audit_dir,
+            history: Vec::new(),
+            auto_compact,
+            context_budget_units: DEFAULT_CONTEXT_BUDGET_UTF16_UNITS,
+            system_prompt: None,
+            instructions_text: None,
+            tools_text,
+            last_model: None,
         })
     }
 
@@ -417,10 +472,166 @@ impl Session {
             executor,
             cost,
             audit_dir,
+            history: Vec::new(),
+            auto_compact: None,
+            context_budget_units: DEFAULT_CONTEXT_BUDGET_UTF16_UNITS,
+            system_prompt: None,
+            instructions_text: None,
+            tools_text: String::new(),
+            last_model: None,
         }
     }
 
-    /// Drive one task through the shared core.
+    /// Configure an explicit optional [`AutoCompactConfig`] on this session.
+    #[must_use]
+    pub fn with_auto_compact(mut self, config: Option<AutoCompactConfig>) -> Self {
+        self.auto_compact = config;
+        self
+    }
+
+    /// Load optional compaction settings from an injectable [`EnvSeam`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CompactionConfigError`] when `ARCANA_AUTO_COMPACT` or
+    /// `ARCANA_COMPACT_THRESHOLD` holds an invalid value.
+    pub fn with_auto_compact_from_env_seam(
+        mut self,
+        env: &dyn EnvSeam,
+    ) -> Result<Self, CompactionConfigError> {
+        self.auto_compact = AutoCompactConfig::from_env_seam_if_configured(env)?;
+        Ok(self)
+    }
+
+    /// Override the session's UTF-16 context budget used by REPL turns,
+    /// `/context`, and `/compact`.
+    #[must_use]
+    pub const fn with_context_budget(mut self, budget_utf16: usize) -> Self {
+        self.context_budget_units = budget_utf16;
+        self
+    }
+
+    /// Pre-seed persistent session conversation history (including rigid items).
+    #[must_use]
+    pub fn with_history(mut self, history: Vec<HistoryEntry>) -> Self {
+        self.history = history;
+        self
+    }
+
+    /// Supply rendered tool schema text for `/context` accounting.
+    #[must_use]
+    pub fn with_tools_text(mut self, tools_text: impl Into<String>) -> Self {
+        self.tools_text = tools_text.into();
+        self
+    }
+
+    /// Supply system prompt text for `/context` accounting.
+    #[must_use]
+    pub fn with_system_prompt(mut self, system_prompt: impl Into<String>) -> Self {
+        self.system_prompt = Some(system_prompt.into());
+        self
+    }
+
+    /// Supply static instructions text for `/context` accounting.
+    #[must_use]
+    pub fn with_instructions_text(mut self, instructions_text: impl Into<String>) -> Self {
+        self.instructions_text = Some(instructions_text.into());
+        self
+    }
+
+    /// Borrow the retained REPL conversation history.
+    #[must_use]
+    pub fn history(&self) -> &[HistoryEntry] {
+        &self.history
+    }
+
+    /// Mutably borrow the retained REPL conversation history.
+    pub fn history_mut(&mut self) -> &mut Vec<HistoryEntry> {
+        &mut self.history
+    }
+
+    /// Borrow the optional configured [`AutoCompactConfig`].
+    #[must_use]
+    pub const fn auto_compact_config(&self) -> Option<&AutoCompactConfig> {
+        self.auto_compact.as_ref()
+    }
+
+    /// Effective UTF-16 context budget currently tracked by this session.
+    #[must_use]
+    pub const fn context_budget_units(&self) -> usize {
+        self.context_budget_units
+    }
+
+    /// Most recently selected model id, when at least one REPL turn has run.
+    #[must_use]
+    pub fn last_model(&self) -> Option<&str> {
+        self.last_model.as_deref()
+    }
+
+    /// Compaction policy used for `/context` display and `/compact` execution.
+    ///
+    /// When neither `ARCANA_AUTO_COMPACT` nor `ARCANA_COMPACT_THRESHOLD` was
+    /// configured, automatic threshold compaction is disabled (legacy guard
+    /// only), while manual `/compact` always remains available.
+    fn effective_compaction_config(&self) -> AutoCompactConfig {
+        self.auto_compact
+            .clone()
+            .unwrap_or_else(|| AutoCompactConfig {
+                enabled: false,
+                ..AutoCompactConfig::default()
+            })
+    }
+
+    /// Compute the 6-section [`ContextBreakdown`] for the current session state.
+    #[must_use]
+    pub fn context_breakdown(
+        &self,
+        model: Option<&str>,
+        tokenizer: TokenizerMode,
+    ) -> ContextBreakdown {
+        let entries = history_to_compaction_entries(&self.history);
+        let config = self.effective_compaction_config();
+        let input = ContextBreakdownInput {
+            model: model.or(self.last_model.as_deref()),
+            budget_utf16: Some(self.context_budget_units),
+            system_text: self.system_prompt.as_deref().unwrap_or(""),
+            instructions_text: self.instructions_text.as_deref().unwrap_or(""),
+            tools_text: &self.tools_text,
+            entries: &entries,
+        };
+        compute_context_breakdown(&input, &config, tokenizer)
+    }
+
+    /// Render the tabular `/context` summary for the current session state.
+    #[must_use]
+    pub fn render_context_table(&self, model: Option<&str>, tokenizer: TokenizerMode) -> String {
+        let config = self.effective_compaction_config();
+        let breakdown = self.context_breakdown(model, tokenizer);
+        breakdown.render_table(&config)
+    }
+
+    /// Manually compact episodic history in place, optionally preserving
+    /// entries matching `focus`.
+    ///
+    /// Manual compaction always executes even when `ARCANA_AUTO_COMPACT=0`,
+    /// while refusing fail-closed if rigid context alone exceeds the
+    /// compaction target.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`CompactionError`] from [`compact_history`] without
+    /// modifying retained history.
+    pub fn compact(&mut self, focus: Option<&str>) -> Result<CompactionOutcome, CompactionError> {
+        let config = self.effective_compaction_config();
+        compact_history(
+            &mut self.history,
+            self.context_budget_units,
+            &config,
+            CompactionMode::Manual { focus },
+        )
+    }
+
+    /// Drive one single-turn / non-REPL task through the shared core.
     ///
     /// A fresh [`Driver`] per task is deliberate: it borrows the connector and
     /// executor, so successive turns reuse the one assembled core (and its one
@@ -430,9 +641,12 @@ impl Session {
     pub async fn run_task(
         &self,
         task: &str,
-        config: DriverConfig,
+        mut config: DriverConfig,
         cancel: CancellationToken,
     ) -> RunOutput {
+        if config.auto_compact.is_none() {
+            config.auto_compact.clone_from(&self.auto_compact);
+        }
         let driver = Driver::new(
             self.connector.as_ref(),
             &self.executor,
@@ -441,6 +655,45 @@ impl Session {
             config,
         );
         driver.run(task).await
+    }
+
+    /// Drive one interactive REPL turn against this session's persistent
+    /// conversation history, updating `self.history` in place via
+    /// [`Driver::run_with_history_mut`].
+    pub async fn run_repl_turn(
+        &mut self,
+        task: &str,
+        mut config: DriverConfig,
+        cancel: CancellationToken,
+    ) -> RunOutput {
+        if config.auto_compact.is_none() {
+            config.auto_compact.clone_from(&self.auto_compact);
+        }
+        self.context_budget_units = config.context_budget_units;
+        if self.system_prompt.is_none() {
+            self.system_prompt.clone_from(&config.system_prompt);
+        }
+        if self
+            .history
+            .iter()
+            .any(|entry| matches!(entry, HistoryEntry::Task(_)))
+        {
+            self.history.push(HistoryEntry::Injected(task.to_owned()));
+        } else {
+            self.history.push(HistoryEntry::Task(task.to_owned()));
+        }
+        let driver = Driver::new(
+            self.connector.as_ref(),
+            &self.executor,
+            Arc::clone(&self.cost),
+            cancel,
+            config,
+        );
+        let out = driver.run_with_history_mut(&mut self.history).await;
+        if let Some(last) = out.selected_models.last() {
+            self.last_model = Some(last.clone());
+        }
+        out
     }
 
     /// Path of the append-only audit log this session writes to.
