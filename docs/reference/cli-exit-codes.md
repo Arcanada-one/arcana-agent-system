@@ -153,9 +153,15 @@ one does not change the other.
 The path in `ARCANA_KB_CLIENT_SECRET_FILE` is checked in two stages. A relative
 path is refused when the client is built. The file itself is opened only when a
 token is requested, and is refused if it is missing, is a symlink or not a
-regular file, is empty or larger than 4096 bytes, grants any group or other
-permission, or is not owned by the running user. This check is implemented for
-Unix only; on other platforms the file is always refused.
+regular file, is empty, contains only whitespace, or is larger than 4096 bytes,
+grants any group or other permission, or is not owned by the running user. This
+check is implemented for Unix only; on other platforms the file is always
+refused.
+
+In `kb-read`, the Model Connector client is built before the knowledge-base
+client (`crates/cli/src/kb_read.rs`, `run_kb_read`). When the Model Connector is
+not configured, `kb-read` reports that error and exits `1` first; the
+knowledge-base client is not built and any secret-file error is never reached.
 
 The two client-credentials variables are also read when a library caller builds
 the production skill store with `skill_store_from_env`
