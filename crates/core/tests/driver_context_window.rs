@@ -77,6 +77,16 @@ fn rendered_units(history: &[HistoryEntry]) -> usize {
         .iter()
         .map(|entry| match entry {
             HistoryEntry::Task(text) => utf16_units(text) + utf16_units("[task] \n"),
+            HistoryEntry::Rigid(rigid) => {
+                let label_units = rigid
+                    .label
+                    .as_deref()
+                    .map_or(0, |label| utf16_units(label) + 1);
+                utf16_units(rigid.kind.label())
+                    + label_units
+                    + utf16_units(&rigid.content)
+                    + utf16_units("[] \n")
+            }
             HistoryEntry::Assistant(text) => utf16_units(text) + utf16_units("[assistant] \n"),
             HistoryEntry::ToolCall { name, input } => {
                 utf16_units(name) + utf16_units(input) + utf16_units("[tool_call]  \n")
@@ -85,7 +95,7 @@ fn rendered_units(history: &[HistoryEntry]) -> usize {
                 utf16_units(name) + utf16_units(content) + utf16_units("[tool_result]  \n")
             }
             HistoryEntry::Injected(text) => utf16_units(text) + utf16_units("[injected] \n"),
-            HistoryEntry::Compacted(_) => 0,
+            HistoryEntry::Compacted(_) | HistoryEntry::Checkpoint { .. } => 0,
         })
         .sum()
 }

@@ -387,6 +387,13 @@ impl CheckpointSummary {
         }
     }
 
+    /// Absorb one unprotected non-mandatory rigid entry folded under a custom
+    /// [`AutoCompactConfig::with_rigid_kinds`] policy.
+    fn absorb_unprotected_rigid(&mut self, serialized_units: usize) {
+        self.replaced_utf16_units = self.replaced_utf16_units.saturating_add(serialized_units);
+        self.folded_entries = self.folded_entries.saturating_add(1);
+    }
+
     /// Render the canonical clean-room ARAS checkpoint line.
     #[must_use]
     pub fn render(&self) -> String {
@@ -743,25 +750,25 @@ impl AutoCompactConfig {
     /// Returns [`CompactionConfigError`] on non-UTF-8 values, unrecognized
     /// boolean flags, unparseable thresholds, or thresholds outside `(0.0, 1.0)`.
     pub fn from_env() -> Result<Self, CompactionConfigError> {
-        let enabled_raw = match std::env::var("ARCANA_AUTO_COMPACT") {
-            Ok(val) => Some(val),
-            Err(std::env::VarError::NotPresent) => None,
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(CompactionConfigError::NonUtf8EnvValue {
-                    key: ENV_AUTO_COMPACT,
-                });
-            }
-        };
-        let threshold_raw = match std::env::var("ARCANA_COMPACT_THRESHOLD") {
-            Ok(val) => Some(val),
-            Err(std::env::VarError::NotPresent) => None,
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(CompactionConfigError::NonUtf8EnvValue {
-                    key: ENV_COMPACT_THRESHOLD,
-                });
-            }
-        };
+        let (enabled_raw, threshold_raw) = read_process_env_pair()?;
         Self::from_env_values(enabled_raw.as_deref(), threshold_raw.as_deref())
+    }
+
+    /// Load compaction policy from the process environment only when at least
+    /// one of `ARCANA_AUTO_COMPACT` or `ARCANA_COMPACT_THRESHOLD` is set to a
+    /// non-empty value.
+    ///
+    /// Returns `Ok(None)` when both variables are absent or whitespace-only so
+    /// callers can preserve legacy pre-compaction-policy behaviour byte for
+    /// byte when neither variable is configured.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CompactionConfigError`] on non-UTF-8 values, unrecognized
+    /// boolean flags, unparseable thresholds, or thresholds outside `(0.0, 1.0)`.
+    pub fn from_env_if_configured() -> Result<Option<Self>, CompactionConfigError> {
+        let (enabled_raw, threshold_raw) = read_process_env_pair()?;
+        Self::from_env_values_if_configured(enabled_raw.as_deref(), threshold_raw.as_deref())
     }
 
     /// Load compaction policy from an injectable [`EnvSeam`] for deterministic
@@ -775,6 +782,42 @@ impl AutoCompactConfig {
         let enabled_raw = read_seam_utf8(env, ENV_AUTO_COMPACT)?;
         let threshold_raw = read_seam_utf8(env, ENV_COMPACT_THRESHOLD)?;
         Self::from_env_values(enabled_raw.as_deref(), threshold_raw.as_deref())
+    }
+
+    /// Load compaction policy from an injectable [`EnvSeam`] only when at least
+    /// one of `ARCANA_AUTO_COMPACT` or `ARCANA_COMPACT_THRESHOLD` is set to a
+    /// non-empty value.
+    ///
+    /// Returns `Ok(None)` when both variables are absent or whitespace-only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CompactionConfigError`] on non-UTF-8 values, unrecognized
+    /// boolean flags, unparseable thresholds, or thresholds outside `(0.0, 1.0)`.
+    pub fn from_env_seam_if_configured(
+        env: &dyn EnvSeam,
+    ) -> Result<Option<Self>, CompactionConfigError> {
+        let enabled_raw = read_seam_utf8(env, ENV_AUTO_COMPACT)?;
+        let threshold_raw = read_seam_utf8(env, ENV_COMPACT_THRESHOLD)?;
+        Self::from_env_values_if_configured(enabled_raw.as_deref(), threshold_raw.as_deref())
+    }
+
+    /// Parse and validate compaction policy from raw optional environment
+    /// strings, returning `Ok(None)` when both inputs are absent or blank.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CompactionConfigError`] on invalid flags or thresholds.
+    pub fn from_env_values_if_configured(
+        enabled_raw: Option<&str>,
+        threshold_raw: Option<&str>,
+    ) -> Result<Option<Self>, CompactionConfigError> {
+        let has_enabled = enabled_raw.is_some_and(|s| !s.trim().is_empty());
+        let has_threshold = threshold_raw.is_some_and(|s| !s.trim().is_empty());
+        if !has_enabled && !has_threshold {
+            return Ok(None);
+        }
+        Self::from_env_values(enabled_raw, threshold_raw).map(Some)
     }
 
     /// Parse and validate compaction policy from raw optional environment
@@ -827,6 +870,28 @@ impl AutoCompactConfig {
     pub fn protects_kind(&self, kind: RigidKind) -> bool {
         kind.is_mandatory_immutable() || self.rigid_kinds.contains(&kind)
     }
+}
+
+fn read_process_env_pair() -> Result<(Option<String>, Option<String>), CompactionConfigError> {
+    let enabled_raw = match std::env::var("ARCANA_AUTO_COMPACT") {
+        Ok(val) => Some(val),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(CompactionConfigError::NonUtf8EnvValue {
+                key: ENV_AUTO_COMPACT,
+            });
+        }
+    };
+    let threshold_raw = match std::env::var("ARCANA_COMPACT_THRESHOLD") {
+        Ok(val) => Some(val),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(CompactionConfigError::NonUtf8EnvValue {
+                key: ENV_COMPACT_THRESHOLD,
+            });
+        }
+    };
+    Ok((enabled_raw, threshold_raw))
 }
 
 fn read_seam_utf8(
@@ -914,14 +979,32 @@ pub enum CompactionStatus {
     NoChange,
 }
 
+/// One plain sentence telling the user what they can do when rigid context
+/// alone exceeds the compaction target.
+const RIGID_OVER_BUDGET_GUIDANCE: &str = "Compaction was refused because rigid context exceeds \
+the target budget; unpin or shorten non-essential rigid items, raise the context budget, or \
+start a new session.";
+
+/// One plain sentence telling the user what they can do when the remaining
+/// transcript still exceeds the hard budget after compaction.
+const IRREDUCIBLE_OVER_BUDGET_GUIDANCE: &str = "Compaction was refused because the remaining \
+context still exceeds the budget; shorten the prompt, raise the context budget, or start a new \
+session.";
+
+/// One plain sentence telling the user what they can do when compaction
+/// settings fail validation.
+const INVALID_COMPACTION_CONFIG_GUIDANCE: &str = "Compaction was refused because the compaction \
+configuration is invalid; set ARCANA_COMPACT_THRESHOLD between 0 and 1 and ARCANA_AUTO_COMPACT \
+to 0 or 1.";
+
 /// Fail-closed errors from [`compact_entries`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CompactionError {
     /// Rigid context alone exceeds `compaction_target(budget)`. Compaction
     /// refuses to drop or summarize rigid items.
     #[error(
-        "RIGID_OVER_BUDGET: rigid context ({rigid_units} UTF-16 units) exceeds compaction \
-target ({compaction_target} of {budget_utf16})"
+        "RIGID_OVER_BUDGET ({rigid_units}/{compaction_target} UTF-16 units of {budget_utf16}): \
+{RIGID_OVER_BUDGET_GUIDANCE}"
     )]
     RigidOverBudget {
         rigid_units: usize,
@@ -931,15 +1014,15 @@ target ({compaction_target} of {budget_utf16})"
     /// Even after folding all episodic entries, the transcript still exceeds
     /// the hard UTF-16 budget.
     #[error(
-        "IRREDUCIBLE_OVER_BUDGET: compacted context ({units_after} UTF-16 units) still exceeds \
-budget ({budget_utf16})"
+        "IRREDUCIBLE_OVER_BUDGET ({units_after}/{budget_utf16} UTF-16 units): \
+{IRREDUCIBLE_OVER_BUDGET_GUIDANCE}"
     )]
     IrreducibleOverBudget {
         units_after: usize,
         budget_utf16: usize,
     },
     /// Compaction was invoked with an invalid [`AutoCompactConfig`].
-    #[error("INVALID_COMPACTION_CONFIG: {0}")]
+    #[error("INVALID_COMPACTION_CONFIG ({0}): {INVALID_COMPACTION_CONFIG_GUIDANCE}")]
     InvalidConfig(String),
 }
 
@@ -951,6 +1034,17 @@ impl CompactionError {
             Self::RigidOverBudget { .. } => "RIGID_OVER_BUDGET",
             Self::IrreducibleOverBudget { .. } => "IRREDUCIBLE_OVER_BUDGET",
             Self::InvalidConfig(_) => "INVALID_COMPACTION_CONFIG",
+        }
+    }
+
+    /// One plain sentence stating what the user can do after a refused
+    /// compaction.
+    #[must_use]
+    pub const fn user_guidance(&self) -> &'static str {
+        match self {
+            Self::RigidOverBudget { .. } => RIGID_OVER_BUDGET_GUIDANCE,
+            Self::IrreducibleOverBudget { .. } => IRREDUCIBLE_OVER_BUDGET_GUIDANCE,
+            Self::InvalidConfig(_) => INVALID_COMPACTION_CONFIG_GUIDANCE,
         }
     }
 }
@@ -1225,13 +1319,22 @@ fn bound_oversized_episodic(
         if serialized_units <= ceiling {
             continue;
         }
-        let CompactionEntry::Episodic(episodic) = &mut entries[idx] else {
-            continue;
+        let (content_ref, is_tool_result) = match &mut entries[idx] {
+            CompactionEntry::Episodic(episodic) => {
+                if episodic.is_checkpoint() {
+                    continue;
+                }
+                (
+                    &mut episodic.content,
+                    matches!(episodic.kind, EpisodicKind::ToolResult { .. }),
+                )
+            }
+            // Only reachable when a caller customized `with_rigid_kinds` to omit
+            // this non-mandatory kind, matching `measure_rigid` and
+            // `collect_section_buffers`.
+            CompactionEntry::Rigid(rigid) => (&mut rigid.content, false),
         };
-        if episodic.is_checkpoint() {
-            continue;
-        }
-        let content_units = prompt_budget::utf16_units(&episodic.content);
+        let content_units = prompt_budget::utf16_units(content_ref);
         let overhead = serialized_units.saturating_sub(content_units);
         let content_ceiling = ceiling.saturating_sub(overhead).max(MIN_ELISION_BUDGET);
         let excess = outcome
@@ -1241,8 +1344,7 @@ fn bound_oversized_episodic(
         if keep >= content_units {
             continue;
         }
-        let is_tool_result = matches!(episodic.kind, EpisodicKind::ToolResult { .. });
-        episodic.content = prompt_budget::elide_middle(&episodic.content, keep, None);
+        *content_ref = prompt_budget::elide_middle(content_ref, keep, None);
         if is_tool_result {
             elided.push(idx);
         } else {
@@ -1373,9 +1475,33 @@ fn fold_manual_episodic(
     }
 }
 
-/// Select the next foldable non-checkpoint episodic index, leaving the newest
-/// `keep_recent` non-checkpoint episodic entries intact and prioritizing entries
-/// that do not match `focus_terms`.
+fn entry_matches_focus(entry: &CompactionEntry, focus_terms: &[String]) -> bool {
+    match entry {
+        CompactionEntry::Episodic(ep) => ep.matches_focus(focus_terms),
+        CompactionEntry::Rigid(rigid) => {
+            if focus_terms.is_empty() {
+                return false;
+            }
+            let content_lower = rigid.content.to_ascii_lowercase();
+            if focus_terms
+                .iter()
+                .any(|term| content_lower.contains(term.as_str()))
+            {
+                return true;
+            }
+            rigid.label.as_deref().is_some_and(|label| {
+                let label_lower = label.to_ascii_lowercase();
+                focus_terms
+                    .iter()
+                    .any(|term| label_lower.contains(term.as_str()))
+            })
+        }
+    }
+}
+
+/// Select the next foldable non-checkpoint entry, leaving the newest
+/// `keep_recent` non-checkpoint compactable entries intact and prioritizing
+/// entries that do not match `focus_terms`.
 fn select_fold_candidate(
     entries: &[CompactionEntry],
     config: &AutoCompactConfig,
@@ -1391,8 +1517,8 @@ fn select_fold_candidate(
                 return None;
             }
             match entry {
-                CompactionEntry::Episodic(ep) if !ep.is_checkpoint() => Some(idx),
-                CompactionEntry::Rigid(_) | CompactionEntry::Episodic(_) => None,
+                CompactionEntry::Episodic(ep) if ep.is_checkpoint() => None,
+                CompactionEntry::Episodic(_) | CompactionEntry::Rigid(_) => Some(idx),
             }
         })
         .collect();
@@ -1405,12 +1531,10 @@ fn select_fold_candidate(
     let eligible = &non_checkpoint_episodic[..eligible_count];
 
     if !focus_terms.is_empty() {
-        if let Some(&idx) = eligible.iter().find(|&&i| {
-            matches!(
-                &entries[i],
-                CompactionEntry::Episodic(ep) if !ep.matches_focus(focus_terms)
-            )
-        }) {
+        if let Some(&idx) = eligible
+            .iter()
+            .find(|&&i| !entry_matches_focus(&entries[i], focus_terms))
+        {
             return Some(idx);
         }
         if only_non_matching {
@@ -1446,13 +1570,10 @@ fn fold_single_entry(
         } else {
             cp_idx
         };
-        if let (
-            CompactionEntry::Episodic(victim_ep),
-            CompactionEntry::Episodic(EpisodicEntry {
-                kind: EpisodicKind::Checkpoint(summary),
-                content,
-            }),
-        ) = (removed, &mut entries[adjusted_cp_idx])
+        if let CompactionEntry::Episodic(EpisodicEntry {
+            kind: EpisodicKind::Checkpoint(summary),
+            content,
+        }) = &mut entries[adjusted_cp_idx]
         {
             if !*cycle_bumped {
                 summary.cycle = summary.cycle.saturating_add(1);
@@ -1462,7 +1583,10 @@ fn fold_single_entry(
             if let Some(f) = focus {
                 summary.focus = Some(f.to_owned());
             }
-            summary.absorb(&victim_ep, victim_units);
+            match removed {
+                CompactionEntry::Episodic(victim_ep) => summary.absorb(&victim_ep, victim_units),
+                CompactionEntry::Rigid(_) => summary.absorb_unprotected_rigid(victim_units),
+            }
             content.clear();
         }
     } else {
@@ -1473,8 +1597,9 @@ fn fold_single_entry(
             focus: focus.map(str::to_owned),
             ..CheckpointSummary::default()
         };
-        if let CompactionEntry::Episodic(victim_ep) = removed {
-            summary.absorb(&victim_ep, victim_units);
+        match removed {
+            CompactionEntry::Episodic(victim_ep) => summary.absorb(&victim_ep, victim_units),
+            CompactionEntry::Rigid(_) => summary.absorb_unprotected_rigid(victim_units),
         }
         *cycle_bumped = true;
         entries.insert(
@@ -1770,7 +1895,8 @@ episodic={} UTF-16 (tokens={}), total_tokens={} ({} window)",
         if self.rigid_over_target {
             let _ = writeln!(
                 out,
-                "Status: RIGID_OVER_BUDGET ({} rigid UTF-16 units > compaction target {})",
+                "Status: RIGID_OVER_BUDGET ({} rigid UTF-16 units > compaction target {}). \
+{RIGID_OVER_BUDGET_GUIDANCE}",
                 self.rigid_utf16_units, self.compaction_target,
             );
         }
@@ -2016,6 +2142,39 @@ mod tests {
         let huge = "\u{1F600}".repeat(500);
         let sanitized = sanitize_focus(Some(&huge)).unwrap();
         assert!(prompt_budget::utf16_units(&sanitized) <= MAX_FOCUS_UTF16_UNITS);
+    }
+
+    #[test]
+    fn env_seam_if_configured_returns_none_when_both_vars_absent_or_blank() {
+        let empty = TestEnv::new();
+        assert_eq!(
+            AutoCompactConfig::from_env_seam_if_configured(&empty).unwrap(),
+            None
+        );
+
+        let blank = TestEnv::new();
+        blank.set(ENV_AUTO_COMPACT, "  ");
+        blank.set(ENV_COMPACT_THRESHOLD, "");
+        assert_eq!(
+            AutoCompactConfig::from_env_seam_if_configured(&blank).unwrap(),
+            None
+        );
+
+        let flag_only = TestEnv::new();
+        flag_only.set(ENV_AUTO_COMPACT, "1");
+        let cfg = AutoCompactConfig::from_env_seam_if_configured(&flag_only)
+            .unwrap()
+            .unwrap();
+        assert!(cfg.enabled);
+        assert!((cfg.threshold - DEFAULT_AUTO_COMPACT_THRESHOLD).abs() < f64::EPSILON);
+
+        let threshold_only = TestEnv::new();
+        threshold_only.set(ENV_COMPACT_THRESHOLD, "0.85");
+        let cfg = AutoCompactConfig::from_env_seam_if_configured(&threshold_only)
+            .unwrap()
+            .unwrap();
+        assert!(cfg.enabled);
+        assert!((cfg.threshold - 0.85).abs() < f64::EPSILON);
     }
 
     #[test]

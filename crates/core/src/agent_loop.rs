@@ -21,6 +21,10 @@ use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::compaction::{
+    self, AutoCompactConfig, CheckpointSummary, CompactionEntry, CompactionError, CompactionMode,
+    CompactionOutcome, CompactionStatus, EpisodicEntry, EpisodicKind, RigidEntry, RigidKind,
+};
 use crate::connector::{
     ConnectorError, ConnectorResponse, ExecuteRequest, FirstDispatchMeasurementV0, IdempotencyKey,
     ModelConnector, UnverifiedFirstDispatchObservationV0,
@@ -822,8 +826,20 @@ impl CompactedSpan {
                     *self.tool_calls.entry(name.clone()).or_insert(0) += count;
                 }
             }
-            HistoryEntry::Task(_) | HistoryEntry::ToolResult { .. } | HistoryEntry::Injected(_) => {
+            HistoryEntry::Checkpoint { summary, .. } => {
+                self.entries = self
+                    .entries
+                    .saturating_add(summary.folded_entries.saturating_sub(1));
+                self.assistant_turns = self.assistant_turns.saturating_add(summary.assistant_turns);
+                self.units = self.units.saturating_add(summary.replaced_utf16_units);
+                for (name, count) in &summary.tool_calls {
+                    *self.tool_calls.entry(name.clone()).or_insert(0) += count;
+                }
             }
+            HistoryEntry::Task(_)
+            | HistoryEntry::Rigid(_)
+            | HistoryEntry::ToolResult { .. }
+            | HistoryEntry::Injected(_) => {}
         }
     }
 
@@ -853,14 +869,21 @@ from them, get it again with a tool call rather than assuming it.",
 
 /// One entry in the ordered conversation log that composes each next request.
 ///
-/// [`HistoryEntry::Task`] carries the initial task framing and is **never**
-/// trimmed by the context guard; [`HistoryEntry::ToolResult`] payloads are
-/// elided first, and whole older entries are folded into a
-/// [`HistoryEntry::Compacted`] span only when eliding is not enough.
+/// [`HistoryEntry::Task`] and [`HistoryEntry::Rigid`] carry immutable context
+/// and are **never** trimmed, shrunk, summarized, or folded by the context
+/// guard or compaction; [`HistoryEntry::ToolResult`] payloads are elided first,
+/// and whole older episodic entries are folded into a
+/// [`HistoryEntry::Compacted`] span or [`HistoryEntry::Checkpoint`] only when
+/// eliding is not enough.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HistoryEntry {
     /// The initial task / system framing (never trimmed).
     Task(String),
+    /// Immutable rigid context item (system contract header, bound contracts,
+    /// invariants, verified authority snapshots, `PinnedFact`, `WorkMem`,
+    /// `ConflictHold`, or acceptance/receipt references). Never trimmed,
+    /// summarized, or folded by compaction.
+    Rigid(RigidEntry),
     /// The model's raw `result` text for a turn.
     Assistant(String),
     /// An intended tool call; `input` is compact JSON.
@@ -871,6 +894,41 @@ pub enum HistoryEntry {
     Injected(String),
     /// Older entries the guard replaced with a statement of what they were.
     Compacted(CompactedSpan),
+    /// Deterministic clean-room compaction checkpoint replacing older episodic
+    /// entries.
+    Checkpoint {
+        /// Structured tally of folded episodic entries.
+        summary: CheckpointSummary,
+        /// Optional compact rendering override used only under tight budgets;
+        /// `None` renders [`CheckpointSummary::render`].
+        rendered: Option<String>,
+    },
+}
+
+impl HistoryEntry {
+    /// Construct an unlabeled rigid context entry that compaction never trims,
+    /// summarizes, or folds.
+    #[must_use]
+    pub fn rigid(kind: RigidKind, content: impl Into<String>) -> Self {
+        Self::Rigid(RigidEntry::new(kind, content))
+    }
+
+    /// Construct a labeled rigid context entry that compaction never trims,
+    /// summarizes, or folds.
+    #[must_use]
+    pub fn rigid_labeled(
+        kind: RigidKind,
+        label: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
+        Self::Rigid(RigidEntry::with_label(kind, label, content))
+    }
+
+    /// True when this entry is immutable rigid context (`Task` or `Rigid`).
+    #[must_use]
+    pub const fn is_rigid(&self) -> bool {
+        matches!(self, Self::Task(_) | Self::Rigid(_))
+    }
 }
 
 /// Render one entry exactly as [`serialize_history`] renders it, trailing
@@ -881,6 +939,16 @@ fn serialize_entry(entry: &HistoryEntry) -> String {
         HistoryEntry::Task(text) => {
             out.push_str("[task] ");
             out.push_str(text);
+        }
+        HistoryEntry::Rigid(rigid) => {
+            out.push('[');
+            out.push_str(rigid.kind.label());
+            if let Some(label) = &rigid.label {
+                out.push(':');
+                out.push_str(label);
+            }
+            out.push_str("] ");
+            out.push_str(&rigid.content);
         }
         HistoryEntry::Assistant(text) => {
             out.push_str("[assistant] ");
@@ -906,9 +974,131 @@ fn serialize_entry(entry: &HistoryEntry) -> String {
             out.push_str("[compacted] ");
             out.push_str(&span.render());
         }
+        HistoryEntry::Checkpoint { summary, rendered } => {
+            out.push_str("[checkpoint] ");
+            match rendered.as_deref() {
+                Some(text) if !text.is_empty() => out.push_str(text),
+                _ => out.push_str(&summary.render()),
+            }
+        }
     }
     out.push('\n');
     out
+}
+
+/// Convert conversation history entries into [`CompactionEntry`] records for
+/// [`crate::compaction::compute_context_breakdown`] and [`compact_history`].
+#[must_use]
+pub fn history_to_compaction_entries(history: &[HistoryEntry]) -> Vec<CompactionEntry> {
+    history
+        .iter()
+        .map(|entry| match entry {
+            HistoryEntry::Task(text) => {
+                CompactionEntry::Rigid(RigidEntry::new(RigidKind::TaskFraming, text.clone()))
+            }
+            HistoryEntry::Rigid(rigid) => CompactionEntry::Rigid(rigid.clone()),
+            HistoryEntry::Assistant(text) => {
+                CompactionEntry::Episodic(EpisodicEntry::assistant(text.clone()))
+            }
+            HistoryEntry::ToolCall { name, input } => {
+                CompactionEntry::Episodic(EpisodicEntry::tool_call(name.clone(), input.clone()))
+            }
+            HistoryEntry::ToolResult { name, content } => {
+                CompactionEntry::Episodic(EpisodicEntry::tool_result(name.clone(), content.clone()))
+            }
+            HistoryEntry::Injected(text) => {
+                CompactionEntry::Episodic(EpisodicEntry::injected(text.clone()))
+            }
+            HistoryEntry::Compacted(span) => CompactionEntry::Episodic(EpisodicEntry {
+                kind: EpisodicKind::Checkpoint(CheckpointSummary {
+                    cycle: 1,
+                    folded_entries: span.entries,
+                    assistant_turns: span.assistant_turns,
+                    tool_calls: span.tool_calls.clone(),
+                    replaced_utf16_units: span.units,
+                    preserved_rigid_count: 0,
+                    focus: None,
+                }),
+                content: span.render(),
+            }),
+            HistoryEntry::Checkpoint { summary, rendered } => {
+                CompactionEntry::Episodic(EpisodicEntry {
+                    kind: EpisodicKind::Checkpoint(summary.clone()),
+                    content: rendered.clone().unwrap_or_default(),
+                })
+            }
+        })
+        .collect()
+}
+
+/// Compact a [`HistoryEntry`] log through [`crate::compaction::compact_entries`]
+/// while keeping every protected rigid entry and [`HistoryEntry::Task`]
+/// byte-identical.
+///
+/// Leaves `history` untouched when compaction is skipped, makes no change, or
+/// fails closed (for example with [`CompactionError::RigidOverBudget`]).
+///
+/// # Errors
+///
+/// Propagates [`CompactionError`] from [`crate::compaction::compact_entries`].
+pub fn compact_history(
+    history: &mut Vec<HistoryEntry>,
+    budget_utf16: usize,
+    config: &AutoCompactConfig,
+    mode: CompactionMode<'_>,
+) -> Result<CompactionOutcome, CompactionError> {
+    let mut task_variant_queue = std::collections::VecDeque::new();
+    for entry in history.iter() {
+        match entry {
+            HistoryEntry::Task(_) => task_variant_queue.push_back(true),
+            HistoryEntry::Rigid(rigid)
+                if rigid.kind == RigidKind::TaskFraming && rigid.label.is_none() =>
+            {
+                task_variant_queue.push_back(false);
+            }
+            _ => {}
+        }
+    }
+
+    let mut entries = history_to_compaction_entries(history);
+    let outcome = compaction::compact_entries(&mut entries, budget_utf16, config, mode)?;
+    if outcome.status != CompactionStatus::Compacted {
+        return Ok(outcome);
+    }
+
+    let rebuilt = entries
+        .into_iter()
+        .map(|entry| match entry {
+            CompactionEntry::Rigid(rigid) => {
+                if rigid.kind == RigidKind::TaskFraming
+                    && rigid.label.is_none()
+                    && task_variant_queue.pop_front().unwrap_or(true)
+                {
+                    HistoryEntry::Task(rigid.content)
+                } else {
+                    HistoryEntry::Rigid(rigid)
+                }
+            }
+            CompactionEntry::Episodic(episodic) => match episodic.kind {
+                EpisodicKind::Assistant => HistoryEntry::Assistant(episodic.content),
+                EpisodicKind::ToolCall { name } => HistoryEntry::ToolCall {
+                    name,
+                    input: episodic.content,
+                },
+                EpisodicKind::ToolResult { name } => HistoryEntry::ToolResult {
+                    name,
+                    content: episodic.content,
+                },
+                EpisodicKind::Injected => HistoryEntry::Injected(episodic.content),
+                EpisodicKind::Checkpoint(summary) => HistoryEntry::Checkpoint {
+                    summary,
+                    rendered: (!episodic.content.is_empty()).then_some(episodic.content),
+                },
+            },
+        })
+        .collect();
+    *history = rebuilt;
+    Ok(outcome)
 }
 
 /// Serialize the history into the connector prompt string (also the size
@@ -1003,12 +1193,16 @@ shortened, {folded} earlier entr(ies) folded into a summary ({before} → {after
 
 /// The text of one entry, when the guard is allowed to shorten it.
 ///
-/// [`HistoryEntry::Task`] is excluded because a run that forgets what it was
-/// asked is worse than a run that stops, and [`HistoryEntry::Compacted`]
-/// because a summary is already the short form of something.
+/// [`HistoryEntry::Task`] and [`HistoryEntry::Rigid`] are excluded because
+/// immutable framing and pinned context are never shortened, and
+/// [`HistoryEntry::Compacted`] / [`HistoryEntry::Checkpoint`] because a summary
+/// is already the short form of something.
 fn shrinkable_text(entry: &mut HistoryEntry) -> Option<(&mut String, bool)> {
     match entry {
-        HistoryEntry::Task(_) | HistoryEntry::Compacted(_) => None,
+        HistoryEntry::Task(_)
+        | HistoryEntry::Rigid(_)
+        | HistoryEntry::Compacted(_)
+        | HistoryEntry::Checkpoint { .. } => None,
         HistoryEntry::ToolResult { content, .. } => Some((content, true)),
         HistoryEntry::Assistant(text) | HistoryEntry::Injected(text) => Some((text, false)),
         HistoryEntry::ToolCall { input, .. } => Some((input, false)),
@@ -1181,27 +1375,85 @@ fn elide_tool_results(
 /// [`crate::prompt_budget::compaction_floor`] is how the operator sees it came
 /// to that.
 fn fold_oldest_entries(history: &mut Vec<HistoryEntry>, report: &mut CompactionReport) {
-    let Some(start) = history
-        .iter()
-        .position(|entry| !matches!(entry, HistoryEntry::Task(_)))
-    else {
+    let has_rigid_or_checkpoint = history.iter().any(|entry| {
+        matches!(
+            entry,
+            HistoryEntry::Rigid(_) | HistoryEntry::Checkpoint { .. }
+        )
+    });
+    if !has_rigid_or_checkpoint {
+        // Legacy path preserved byte-for-byte when no rigid/checkpoint entries exist.
+        let Some(start) = history
+            .iter()
+            .position(|entry| !matches!(entry, HistoryEntry::Task(_)))
+        else {
+            return;
+        };
+        for (limit, keep_recent) in [(report.target, KEEP_RECENT_ENTRIES), (report.budget, 1)] {
+            if report.units_after <= limit || history.len() <= start + keep_recent {
+                continue;
+            }
+            if report.folded_entries == 0 {
+                let mut span = CompactedSpan::default();
+                span.absorb(&history[start]);
+                history[start] = HistoryEntry::Compacted(span);
+                report.folded_entries = 1;
+                report.units_after = history_units(history);
+            }
+            while report.units_after > limit && history.len() > start + 1 + keep_recent {
+                let entry = history.remove(start + 1);
+                if let HistoryEntry::Compacted(span) = &mut history[start] {
+                    span.absorb(&entry);
+                }
+                report.folded_entries = report.folded_entries.saturating_add(1);
+                report.units_after = history_units(history);
+            }
+        }
         return;
-    };
+    }
+
+    // Rigid-aware folding: never moves, modifies, or folds `Task` or `Rigid`
+    // entries anywhere in `history`.
     for (limit, keep_recent) in [(report.target, KEEP_RECENT_ENTRIES), (report.budget, 1)] {
-        if report.units_after <= limit || history.len() <= start + keep_recent {
-            continue;
-        }
-        if report.folded_entries == 0 {
-            let mut span = CompactedSpan::default();
-            span.absorb(&history[start]);
-            history[start] = HistoryEntry::Compacted(span);
-            report.folded_entries = 1;
-            report.units_after = history_units(history);
-        }
-        while report.units_after > limit && history.len() > start + 1 + keep_recent {
-            let entry = history.remove(start + 1);
-            if let HistoryEntry::Compacted(span) = &mut history[start] {
-                span.absorb(&entry);
+        while report.units_after > limit {
+            let foldable: Vec<usize> = history
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, entry)| {
+                    if entry.is_rigid() || matches!(entry, HistoryEntry::Compacted(_)) {
+                        None
+                    } else {
+                        Some(idx)
+                    }
+                })
+                .collect();
+            if foldable.len() <= keep_recent {
+                break;
+            }
+            let Some(&victim_idx) = foldable.first() else {
+                break;
+            };
+            if let Some(cp_idx) = history
+                .iter()
+                .position(|entry| matches!(entry, HistoryEntry::Compacted(_)))
+            {
+                let entry = history.remove(victim_idx);
+                let adjusted_cp_idx = if victim_idx < cp_idx {
+                    cp_idx - 1
+                } else {
+                    cp_idx
+                };
+                if let Some(HistoryEntry::Compacted(span)) = history.get_mut(adjusted_cp_idx) {
+                    span.absorb(&entry);
+                }
+            } else {
+                let mut span = CompactedSpan::default();
+                if let Some(victim) = history.get(victim_idx) {
+                    span.absorb(victim);
+                }
+                if let Some(slot) = history.get_mut(victim_idx) {
+                    *slot = HistoryEntry::Compacted(span);
+                }
             }
             report.folded_entries = report.folded_entries.saturating_add(1);
             report.units_after = history_units(history);
@@ -1334,6 +1586,14 @@ pub struct DriverConfig {
     /// Optional pre-seeded conversation history (used by [`crate::subagent`]
     /// to run forked or isolated subagents through the exact same driver).
     pub initial_history: Option<Vec<HistoryEntry>>,
+    /// Optional threshold-triggered auto-compaction policy.
+    ///
+    /// `None` (the default) preserves legacy request-guard behaviour byte for
+    /// byte: compaction triggers only when serialized history exceeds
+    /// `context_budget_units`. Callers opt in explicitly or via
+    /// [`AutoCompactConfig::from_env_if_configured`] when either
+    /// `ARCANA_AUTO_COMPACT` or `ARCANA_COMPACT_THRESHOLD` is set.
+    pub auto_compact: Option<AutoCompactConfig>,
 }
 
 impl DriverConfig {
@@ -1366,23 +1626,24 @@ impl DriverConfig {
             cache_control: None,
             prompt_cache_key: None,
             initial_history: None,
+            auto_compact: None,
         }
     }
 
-    /// Map an invalid budget to the existing fail-closed terminal reason that
-    /// owns that budget. Validation happens before any connector attempt.
-    fn invalid_reason(&self) -> Option<TerminalReason> {
+    /// Map an invalid budget or compaction policy to the fail-closed terminal
+    /// reason (and optional operator detail) before any connector attempt.
+    fn validate_config(&self) -> Option<(TerminalReason, Option<String>)> {
         if self.max_turns == 0 {
-            return Some(TerminalReason::MaxTurns);
+            return Some((TerminalReason::MaxTurns, None));
         }
         if self
             .max_cost_usd
             .is_some_and(|cap| !cap.is_finite() || cap < 0.0)
         {
-            return Some(TerminalReason::MaxCostUsd);
+            return Some((TerminalReason::MaxCostUsd, None));
         }
         if self.context_budget_units == 0 {
-            return Some(TerminalReason::ContextWindowExhausted);
+            return Some((TerminalReason::ContextWindowExhausted, None));
         }
         // A system prompt over the wall fails every dispatch of the run
         // identically, and it is known before the first one is sent.
@@ -1391,10 +1652,16 @@ impl DriverConfig {
             .as_deref()
             .is_some_and(|text| !prompt_budget::fits(text, MC_FIELD_MAX_UTF16_UNITS))
         {
-            return Some(TerminalReason::RequestTooLarge);
+            return Some((TerminalReason::RequestTooLarge, None));
         }
         if self.first_dispatch_prompt.is_some() && self.first_dispatch_measurement.is_none() {
-            return Some(TerminalReason::ConnectorFatal);
+            return Some((TerminalReason::ConnectorFatal, None));
+        }
+        if let Some(auto_cfg) = self.auto_compact.as_ref() {
+            if let Err(err) = auto_cfg.validate() {
+                let refusal = CompactionError::InvalidConfig(err.to_string());
+                return Some((TerminalReason::RequestTooLarge, Some(refusal.to_string())));
+            }
         }
         None
     }
@@ -1466,6 +1733,17 @@ pub struct RunOutput {
     /// (for example `"stop"`, `"content_filter"`, `"safety"`, `"length"`),
     /// when the connector provided one.
     pub finish_reason: Option<String>,
+}
+
+/// Result of a run paired with the final conversation history, for callers
+/// (such as interactive REPL sessions) that persist transcript state across
+/// turns and inspect `/context` or run `/compact`.
+#[derive(Debug, Clone)]
+pub struct RunWithHistory {
+    /// Terminal summary of the run.
+    pub output: RunOutput,
+    /// Updated conversation history after all turns and any compaction.
+    pub history: Vec<HistoryEntry>,
 }
 
 /// The agent-loop driver. Borrows its collaborators; owns only run config and
@@ -1880,7 +2158,11 @@ impl<'a> Driver<'a> {
     }
 
     /// Empty output for a config that must not start a run.
-    fn invalid_run_output(&self, reason: TerminalReason) -> RunOutput {
+    fn invalid_run_output(
+        &self,
+        reason: TerminalReason,
+        terminal_detail: Option<String>,
+    ) -> RunOutput {
         RunOutput {
             reason,
             final_text: None,
@@ -1893,7 +2175,7 @@ impl<'a> Driver<'a> {
             selected_models: Vec::new(),
             first_dispatch_observation: None,
             compactions: 0,
-            terminal_detail: None,
+            terminal_detail,
             finish_reason: None,
         }
     }
@@ -1954,11 +2236,22 @@ impl<'a> Driver<'a> {
     /// Drive a run seeded with an explicit initial conversation history (used
     /// by [`crate::subagent`] to execute `Fork` and `Isolated` dispatches
     /// through the same loop, guards, and audit trail).
-    pub async fn run_with_history(&self, initial_history: Vec<HistoryEntry>) -> RunOutput {
-        if let Some(reason) = self.config.invalid_reason() {
-            return self.invalid_run_output(reason);
+    pub async fn run_with_history(&self, mut initial_history: Vec<HistoryEntry>) -> RunOutput {
+        self.run_with_history_mut(&mut initial_history).await
+    }
+
+    /// Drive a run against an existing mutable conversation history, updating
+    /// `history` in place so callers (such as an interactive REPL) retain
+    /// rigid entries, checkpoints, and turn history across invocations.
+    pub async fn run_with_history_mut(&self, history: &mut Vec<HistoryEntry>) -> RunOutput {
+        if let Some((reason, detail)) = self.config.validate_config() {
+            if let Some(ref msg) = detail {
+                eprintln!("arcana: {msg}");
+            }
+            return self.invalid_run_output(reason, detail);
         }
-        let mut state = RunState::with_history(initial_history);
+        let initial = std::mem::take(history);
+        let mut state = RunState::with_history(initial);
         loop {
             let step = self.step(&mut state).await;
             let outcome = match &step {
@@ -1968,9 +2261,23 @@ impl<'a> Driver<'a> {
             match reduce(outcome) {
                 LoopControl::Reloop => {}
                 LoopControl::Stop(reason) => {
+                    *history = std::mem::take(&mut state.history);
                     return self.finish_run(state, step, reason);
                 }
             }
+        }
+    }
+
+    /// Drive a run seeded with `initial_history` and return both [`RunOutput`]
+    /// and the final conversation history.
+    pub async fn run_returning_history(
+        &self,
+        mut initial_history: Vec<HistoryEntry>,
+    ) -> RunWithHistory {
+        let output = self.run_with_history_mut(&mut initial_history).await;
+        RunWithHistory {
+            output,
+            history: initial_history,
         }
     }
 
@@ -2012,6 +2319,9 @@ impl<'a> Driver<'a> {
     /// Returns `Some` when the step is over: a compaction that re-loops
     /// without spending a turn, or a transcript that cannot be made to fit.
     fn fit_request(&self, state: &mut RunState) -> Option<StepResult> {
+        if let Some(auto_cfg) = self.config.auto_compact.as_ref() {
+            return self.fit_request_with_auto_compact(state, auto_cfg);
+        }
         let report = guard_context(&mut state.history, self.config.context_budget_units);
         // The run says what it did: a model whose earlier turns were
         // summarised behind its back, and an operator reading only the log,
@@ -2026,9 +2336,81 @@ impl<'a> Driver<'a> {
         match report.verdict {
             ContextVerdict::Ok => None,
             ContextVerdict::Irreducible => {
+                if state
+                    .history
+                    .iter()
+                    .any(|entry| matches!(entry, HistoryEntry::Rigid(_)))
+                {
+                    let effective_budget = self
+                        .config
+                        .context_budget_units
+                        .min(MC_FIELD_MAX_UTF16_UNITS);
+                    let refusal = CompactionError::RigidOverBudget {
+                        rigid_units: report.units_after,
+                        compaction_target: report.target,
+                        budget_utf16: effective_budget,
+                    };
+                    eprintln!("arcana: {refusal}");
+                    state.terminal_detail = Some(refusal.to_string());
+                }
                 Some(StepResult::Terminal(TerminalReason::RequestTooLarge, None))
             }
             verdict => compaction_continue(verdict).map(StepResult::Continue),
+        }
+    }
+
+    /// Threshold-triggered compaction path active when `DriverConfig::auto_compact`
+    /// is configured.
+    fn fit_request_with_auto_compact(
+        &self,
+        state: &mut RunState,
+        auto_cfg: &AutoCompactConfig,
+    ) -> Option<StepResult> {
+        let effective_budget = self
+            .config
+            .context_budget_units
+            .min(MC_FIELD_MAX_UTF16_UNITS);
+        match compact_history(
+            &mut state.history,
+            effective_budget,
+            auto_cfg,
+            CompactionMode::Auto,
+        ) {
+            Ok(outcome) => match outcome.status {
+                CompactionStatus::Compacted => {
+                    eprintln!("{}", outcome.summary_line());
+                    state.compactions = state.compactions.saturating_add(1);
+                    let actions =
+                        outcome.elided_results + outcome.bounded_entries + outcome.folded_entries;
+                    let reason = if actions <= 1 {
+                        ContinueReason::MicrocompactCompleted
+                    } else {
+                        ContinueReason::ReactiveCompactRetry
+                    };
+                    Some(StepResult::Continue(reason))
+                }
+                CompactionStatus::SkippedDisabled => {
+                    if outcome.units_before > effective_budget {
+                        let detail = format!(
+                            "AUTO_COMPACT_DISABLED ({}/{} UTF-16 units): Compaction was refused \
+because automatic compaction is disabled and the transcript exceeds the budget; run /compact, \
+set ARCANA_AUTO_COMPACT=1, or start a new session.",
+                            outcome.units_before, effective_budget,
+                        );
+                        eprintln!("arcana: {detail}");
+                        state.terminal_detail = Some(detail);
+                        return Some(StepResult::Terminal(TerminalReason::RequestTooLarge, None));
+                    }
+                    None
+                }
+                CompactionStatus::SkippedBelowThreshold | CompactionStatus::NoChange => None,
+            },
+            Err(err) => {
+                let detail = err.to_string();
+                eprintln!("arcana: {detail}");
+                state.terminal_detail = Some(detail);
+                Some(StepResult::Terminal(TerminalReason::RequestTooLarge, None))
+            }
         }
     }
 
